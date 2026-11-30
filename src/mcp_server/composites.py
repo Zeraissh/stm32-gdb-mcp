@@ -63,9 +63,21 @@ def flash_and_run(
     run_to="main",
     timeout_sec=10.0,
     reset_command="monitor reset halt",
+    address=None,
+    symbols=None,
+    server_type=None,
 ) -> dict:
-    """Flash an ELF, reset-halt, break once at an entry point, and run to it."""
-    gdb_client.load_firmware(file_path)
+    """Flash an ELF or a raw BIN, reset-halt, break once at an entry point, and run to it."""
+    # Imported here so a test that substitutes composites.flash_and_run does not
+    # pay for the image check, and so this module does not import the tool layer.
+    from .bin_image import is_raw_bin
+
+    if is_raw_bin(file_path):
+        gdb_client.load_binary(file_path, address, server_type=server_type)
+        if symbols:
+            gdb_client.load_symbols(symbols)
+    else:
+        gdb_client.load_firmware(file_path)
     gdb_client.reset_halt(command=reset_command)
     result = debug_until(gdb_client, location=run_to, temporary=True, timeout_sec=timeout_sec)
     result["flashed"] = file_path

@@ -7,6 +7,7 @@ from typing import Literal
 from pygdbmi.gdbcontroller import GdbController
 
 from . import dwt
+from .bin_image import binary_program_commands, parse_load_address
 from .elf_layout import check_flashable
 from .env_check import resolve_gdb
 from .fault_analysis import FAULT_REGISTER_ADDRESSES
@@ -505,6 +506,25 @@ class GdbClientManager:
             download = self._execute_until_result("-target-download", self.timeouts.get("download"))
         responses.extend(ensure_ok(download, f"flash download({filepath})", require_result=True))
         return responses
+
+    def load_binary(self, filepath: str, address: int | None = None, server_type: str | None = None):
+        """Program a raw BIN at ``address`` through the running GDB server.
+
+        OpenOCD ``program`` and J-Link ``loadbin`` run inside the server, so
+        this does not go through GDB's ``load`` and does not load symbols.
+        The caller loads those from the ELF/AXF afterwards. ``address`` defaults
+        to the STM32 flash base, ``0x08000000``.
+        """
+        load_address = parse_load_address(address)
+        commands = binary_program_commands(server_type, filepath, load_address)
+        timeout = self.timeouts.get("download")
+        records: list = []
+        for command in commands:
+            batch = self._execute_until_result(command, timeout)
+            records.extend(ensure_ok(
+                batch, f"flash binary({filepath} at {load_address:#x})", require_result=True,
+            ))
+        return records
 
     def flash_erase(self, address: int, length: int):
         """Erase a flash range through the GDB server's own flash driver.

@@ -25,6 +25,11 @@ STREAM_ERROR_MARKERS = (
     "error finishing flash operation",
     "failed to erase memory",
     "load failed",
+    # OpenOCD `program` reports a failed BIN write this way, while the monitor
+    # command's MI result is still ^done (the same shape as issue #21).
+    "programming failed",
+    "couldn't open",
+    "verify failed",
 )
 
 

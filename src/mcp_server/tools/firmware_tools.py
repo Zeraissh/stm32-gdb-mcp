@@ -6,6 +6,7 @@ import tempfile
 from mcp.types import TextContent, Tool
 
 from .. import build as build_mod
+from ..bin_image import is_raw_bin, parse_load_address
 from ..gdb_decode import decode_console_text, decode_memory_bytes
 from ..mi_guard import find_mi_error
 from ..openocd_config import erased_byte_for
@@ -172,24 +173,33 @@ def load_symbols(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="flash_firmware",
-    description="Flashes a compiled firmware binary to the target. Accepts GCC .elf or Keil "
-                ".axf. By default it then resets and RUNS the firmware (Keil-style 'Load + "
-                "Run'). Pass reset_run=false to flash only (e.g. to set breakpoints before "
-                "the firmware starts). Refuses (elf_layout_unsupported) an image GDB would "
-                "flash incompletely, such as a Keil ARMCC5 AXF whose RW initializer lies "
-                "outside its segment; flash its fromelf BIN instead.",
+    description="Flashes firmware to the target, then by default resets and RUNS it "
+                "(Keil-style 'Load + Run'). Pass reset_run=false to flash only. "
+                "ELF and Keil AXF go through GDB load and bring their own symbols. "
+                "A .bin is programmed by the running server at address (default "
+                "0x08000000): OpenOCD 'program <file> <address> verify', or J-Link "
+                "loadbin plus verifybin. st-util cannot program a raw BIN. After a "
+                "BIN program, symbols load from the symbols argument, or from the "
+                "profile elf_path when that is a different file. Refuses "
+                "(elf_layout_unsupported) an AXF GDB would flash incompletely; "
+                "convert it with fromelf --bin and flash that .bin.",
     inputSchema={
         "type": "object",
         "properties": {
-            "file_path": {"type": "string", "description": "Absolute path to the compiled firmware file (e.g. .elf/.axf)."},
+            "file_path": {"type": "string", "description": "Firmware to flash: .elf, .axf, or a raw .bin."},
+            "address": {"type": "string", "description": "Load address for a .bin, e.g. '0x08000000' (the default). Ignored for ELF/AXF."},
+            "symbols": {"type": "string", "description": "ELF/AXF to load symbols from after a BIN program. Defaults to the profile elf_path when that is a different file. Ignored for ELF/AXF."},
             "reset_run": {"type": "boolean", "description": "Reset and run after flashing (default true). False = flash only, leave halted."}
         },
         "required": ["file_path"]
     }
 ))
 def flash_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
-    resp = ctx.gdb_client.load_firmware(arguments["file_path"])
-    data = {"message": "Firmware flashed", "file_path": arguments["file_path"], "reset_run": False}
+    file_path = arguments["file_path"]
+    if is_raw_bin(file_path):
+        return _flash_bin(ctx, arguments, file_path)
+    resp = ctx.gdb_client.load_firmware(file_path)
+    data = {"message": "Firmware flashed", "file_path": file_path, "reset_run": False}
     if arguments.get("reset_run", True):
         profile = ctx.debug_profile.get()
         reset_config = profile.get("reset", {})
@@ -330,18 +340,98 @@ def flash_erase(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     return [content_success(data, raw_response=resp)]
 
 
+def _flash_bin(ctx: ToolContext, arguments: dict, file_path: str) -> list[TextContent]:
+    """Program a raw BIN through the running server, then optionally load symbols."""
+    try:
+        address = parse_load_address(arguments.get("address"))
+    except ValueError as exc:
+        return [content_error(str(exc), code="invalid_argument")]
+    server_type = getattr(ctx.gdb_manager, "server_type", None)
+    try:
+        resp = ctx.gdb_client.load_binary(file_path, address, server_type=server_type)
+    except ValueError as exc:
+        return [content_error(
+            str(exc),
+            code="invalid_argument",
+            suggested_next_actions=["start_debug_session(server_type=openocd)", "flash_firmware"],
+        )]
+    symbols = _bin_symbol_path(file_path, arguments, ctx.debug_profile.get())
+    symbols_loaded = False
+    symbols_error = None
+    if symbols:
+        try:
+            extra = ctx.gdb_client.load_symbols(symbols)
+            resp = list(resp or []) + list(extra or [])
+            symbols_loaded = True
+        except Exception as exc:  # noqa: BLE001 - the flash already happened; report both
+            symbols_error = str(exc)[:500]
+    data = {
+        "message": "Firmware flashed",
+        "file_path": file_path,
+        "image": "bin",
+        "address": f"{address:#010x}",
+        "reset_run": False,
+        "symbols_loaded": symbols_loaded,
+    }
+    if symbols:
+        data["symbols_path"] = symbols
+    if symbols_error:
+        data["symbols_error"] = symbols_error
+    if arguments.get("reset_run", True):
+        profile = ctx.debug_profile.get()
+        reset_config = profile.get("reset", {})
+        resolved = resolve_reset_command(
+            ctx.gdb_manager.server_type or profile.get("server_type"),
+            halt=False,
+            strategy=reset_config.get("strategy"),
+            command=reset_config.get("command"),
+        )
+        resp = list(resp or []) + list(ctx.gdb_client.reset_run(command=resolved["command"]) or [])
+        data["reset_run"] = True
+        data["message"] = "Firmware flashed; target reset and running"
+    if symbols_error:
+        data["message"] = f"{data['message']}, but symbols did not load"
+        return [content_success(
+            data,
+            raw_response=resp,
+            suggested_next_actions=["load_symbols"],
+        )]
+    return [content_success(data, raw_response=resp)]
+
+
+def _bin_symbol_path(file_path: str, arguments: dict, profile: dict) -> str | None:
+    """ELF/AXF whose symbols should follow a BIN program, if any.
+
+    An explicit ``symbols`` argument wins. Otherwise the profile elf is used
+    when it names a different file, which is the AXF the BIN was converted from.
+    """
+    explicit = arguments.get("symbols")
+    if explicit:
+        return str(explicit)
+    elf = (profile or {}).get("elf_path")
+    if not elf:
+        return None
+    if os.path.normcase(os.path.abspath(str(elf))) == os.path.normcase(os.path.abspath(file_path)):
+        return None
+    return str(elf)
+
+
 @register(Tool(
     name="flash_and_run",
-    description="One-call bring-up: flash an ELF (loads symbols), reset-halt, set a "
-                "temporary breakpoint at an entry point (default 'main'), run to it, and "
-                "return the decoded stop context. With hub_channel (or usb_location) and no "
-                "session running, it starts one pinned to that probe first -- so 'flash the "
-                "firmware on channel 4' is this single call, on a bench with several probes, "
-                "without disconnecting any of the others.",
+    description="One-call bring-up: flash an ELF (loads symbols) or a .bin (programs it "
+                "at address, default 0x08000000, then loads symbols from symbols or the "
+                "profile elf_path), reset-halt, set a temporary breakpoint at an entry "
+                "point (default 'main'), run to it, and return the decoded stop context. "
+                "With hub_channel (or usb_location) and no session running, it starts one "
+                "pinned to that probe first -- so 'flash the firmware on channel 4' is "
+                "this single call, on a bench with several probes, without disconnecting "
+                "any of the others.",
     inputSchema={
         "type": "object",
         "properties": {
-            "file_path": {"type": "string", "description": "Path to the ELF to flash."},
+            "file_path": {"type": "string", "description": "Path to the ELF/AXF, or a raw .bin."},
+            "address": {"type": "string", "description": "Load address for a .bin (default 0x08000000). Ignored for ELF/AXF."},
+            "symbols": {"type": "string", "description": "ELF/AXF whose symbols to load after a BIN program. Defaults to the profile elf_path."},
             "run_to": {"type": "string", "description": "Entry point to stop at (default 'main')."},
             "timeout_sec": {"type": "number", "description": "Max seconds to wait (default 10)."},
             "hub_channel": {"type": "integer", "description":
@@ -380,13 +470,28 @@ def flash_and_run(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         strategy=reset_config.get("strategy"),
         command=reset_config.get("command"),
     )
-    result = ctx.fns.flash_and_run(
-        ctx.gdb_client,
-        file_path=arguments["file_path"],
-        run_to=arguments.get("run_to", "main"),
-        timeout_sec=arguments.get("timeout_sec", 10.0),
-        reset_command=reset["command"],
-    )
+    file_path = arguments["file_path"]
+    try:
+        address = parse_load_address(arguments.get("address")) if is_raw_bin(file_path) else None
+    except ValueError as exc:
+        return [content_error(str(exc), code="invalid_argument")]
+    try:
+        result = ctx.fns.flash_and_run(
+            ctx.gdb_client,
+            file_path=file_path,
+            run_to=arguments.get("run_to", "main"),
+            timeout_sec=arguments.get("timeout_sec", 10.0),
+            reset_command=reset["command"],
+            address=address,
+            symbols=_bin_symbol_path(file_path, arguments, profile) if is_raw_bin(file_path) else None,
+            server_type=ctx.gdb_manager.server_type or profile.get("server_type"),
+        )
+    except ValueError as exc:
+        return [content_error(
+            str(exc),
+            code="invalid_argument",
+            suggested_next_actions=["start_debug_session(server_type=openocd)", "flash_firmware"],
+        )]
     if started:
         result["session"] = started
     return [content_success(result, suggested_next_actions=["capture_state", "debug_until"])]

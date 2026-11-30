@@ -34,7 +34,7 @@ _RULES: list[tuple] = [
         "code": "elf_layout_unsupported",
         "retryable": False,
         "suggested_next_actions": [
-            "convert with fromelf --bin and program the BIN at the flash base",
+            "convert with fromelf --bin, then flash_firmware on the .bin",
             "load_symbols",
         ],
         "hint": None,
