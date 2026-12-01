@@ -77,6 +77,25 @@ only for one detected probe. Only call `flash_and_run` after flashing is explici
 
 See / 参见：`scenarios/bringup.json`。
 
+## Server will not connect / 服务器连不上
+
+When tool discovery fails, the client only says the MCP server failed. Read
+`<temp>/stm32-gdb-mcp/startup.log` (`mcp_info` returns that absolute path once the
+process stays up). It records the interpreter, the plugin root, and the import or
+startup traceback. Cursor installs can use `.cursor-plugin/plugin.json`, which expands
+`${CURSOR_PLUGIN_ROOT}`.
+
+工具发现失败时，客户端往往只说 MCP 服务器失败。去读系统临时目录下的
+`stm32-gdb-mcp/startup.log`（进程能起来之后，`mcp_info` 会给出绝对路径）。里面有解释器、
+插件根目录，以及导入或启动时的 traceback。Cursor 安装可以使用 `.cursor-plugin/plugin.json`，
+其中展开的是 `${CURSOR_PLUGIN_ROOT}`。
+
+Netlist, clock-tree, framework, and acceptance tools are omitted from the tool list
+unless `STM32_GDB_MCP_DESIGN=1`. `call(tool="run_pipeline", args={...})` still runs them.
+
+网表、时钟树、框架生成和验收工具默认不出现在工具列表里，除非设置 `STM32_GDB_MCP_DESIGN=1`。
+`call(tool="run_pipeline", args={...})` 仍然可以调用它们。
+
 ## Programmable USB hub (optional) / 可编程 USB Hub（可选）
 
 Applies only with the `[hub]` extra and a hub configured in the profile. Start with the
@@ -91,12 +110,19 @@ power/data state, voltage/current on ADC models, the mapped labels, and recent h
 - One board: `debug_profile(action=set, hub={"channel": N})`. A rack: one YAML with
   `hub.map: {N: {label: <session name>}}`, loaded into **every** session with
   `debug_config(action=load, path=..., session="<name>")`. A label matches the debug
-  session name exactly; the profile is per-session and in-memory. /
-  单板用 `hub.channel`；机架用 `hub.map`，label 必须与会话名完全一致，且要给**每个**会话分别加载
-  （profile 按会话隔离、只在内存中）。
+  session name exactly. Each session keeps its own profile; a restart restores the last
+  YAML loaded into that same session name. /
+  单板用 `hub.channel`；机架用 `hub.map`，label 必须与会话名完全一致，且要给**每个**会话分别加载。
+  每个会话有自己的 profile；重启后会恢复该会话上次加载的 YAML。
 - `power`, `data`, `cycle`, and `measure` results carry `channel_source` (`argument`,
   `profile`, `map_label`, `map_serial`). Check it instead of assuming the right port was
   chosen. / 这几个操作的结果都带 `channel_source`，以它为准，不要想当然。
+- A successful `debug_config(action=load)` is remembered per session and reapplied when
+  that session's profile is empty, including after the MCP process restarts. Edits made
+  only with `debug_profile(action=set)` are not remembered. Nested `set` still replaces
+  a block unless `merge=true`. / 成功的 `debug_config(action=load)` 会按会话记住，profile
+  为空时（含 MCP 进程重启后）自动重新加载。只通过 `debug_profile(action=set)` 做的修改不会被记住。
+  嵌套 `set` 仍是整块替换，除非 `merge=true`。
 - `hub(action=discover, apply=true)` maps probes to channels by toggling data lines. It is
   slow (one `detect_probe` per channel) and refuses while a session is live: with the
   shared hub daemon, any session on the rack; in `local` mode, this one. Under the daemon it

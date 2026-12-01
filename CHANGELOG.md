@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+### Agent-facing debug loop / 面向 agent 的调试闭环
+
+- Compact mode now lists the tools the debug skill already teaches: `step`,
+  `expressions`, `inspect_project`, `inspect_symbol`, `detect_rtos`, `read_freertos`,
+  `snapshot`, `frame`, `sample_pc`, and `setup_swo`. / compact 模式现在列出调试技能已经在教的
+  工具：单步、表达式、项目与符号检查、RTOS、快照、栈帧、PC 采样和 SWO。
+- A successful `debug_config(action=load)` is remembered per session and reapplied when
+  that session's profile is empty, including after a server restart. Edits made only with
+  `debug_profile(action=set)` are not stored. Nested `set` still replaces a block unless
+  `merge=true`, because that is how a stale `hub.map` entry is removed. Set
+  `STM32_GDB_MCP_RESTORE_PROFILE=0` to skip the reload. /
+  成功的 `debug_config(action=load)` 会按会话记住，并在该会话 profile 为空时重新加载，包括服务器重启之后。
+  只通过 `set` 写入的值不会保存。嵌套 `set` 默认仍是整块替换，除非 `merge=true`，因为这是删掉过期
+  `hub.map` 的方式。`STM32_GDB_MCP_RESTORE_PROFILE=0` 可关闭自动恢复。
+- Netlist, clock, framework, and acceptance tools stay out of `list_tools` unless
+  `STM32_GDB_MCP_DESIGN=1`. `call` can still run them. / 网表、时钟、框架生成和验收工具默认不列入
+  工具列表，除非 `STM32_GDB_MCP_DESIGN=1`。`call` 仍可调用。
+- The always-on instructions are the debug loop only. Hub confirm rules stay on the `hub`
+  tool description. A failed plugin launch writes `<temp>/stm32-gdb-mcp/startup.log`, and
+  `.cursor-plugin/plugin.json` starts the server with `${CURSOR_PLUGIN_ROOT}`. /
+  常驻说明只保留调试闭环。Hub 的确认规则留在 `hub` 工具说明里。插件启动失败会写入
+  `<temp>/stm32-gdb-mcp/startup.log`。`.cursor-plugin/plugin.json` 用 `${CURSOR_PLUGIN_ROOT}` 启动服务器。
+
 ### Adopted GDB servers / 领养的 GDB server (#77)
 
 - `stop_debug_session` and `close_session` take `stop_adopted` (default false).

@@ -11,6 +11,7 @@ from ..debug_config import (
 from ..debug_config import (
     validate_debug_config as validate_debug_config_data,
 )
+from ..profile_memory import remember_loaded_config
 from ..project_inspector import inspect_project as inspect_project_dir
 from ..tool_response import content_error, content_success
 from .context import ToolContext
@@ -115,6 +116,7 @@ def load_debug_config(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         svd_path = result["config"].get("svd_path")
         if svd_path:
             ctx.svd_parser.load(svd_path)
+        remember_loaded_config(ctx.session_id, result["path"])
     return [content_success(result)]
 
 

@@ -80,7 +80,8 @@ def reset_target(ctx: ToolContext, arguments: dict) -> list[TextContent]:
             if not profile.get("hub"):
                 remedy = (f'The debug profile for session "{ctx.session_id}" has no hub block, and '
                           f"the profile is per-session: a rack config loaded into another session "
-                          f"is invisible here, and a server restart clears it. Load it into this "
+                          f"is invisible here. A restart reloads only the YAML last loaded into "
+                          f"this same session name. Load it into this "
                           f'session ({load}), or use strategy="default".')
                 actions = [load, 'reset_target(strategy="default")']
             else:

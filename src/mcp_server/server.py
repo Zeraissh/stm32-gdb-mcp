@@ -17,6 +17,7 @@ from . import process_guard as _process_guard
 # must stay module globals: _make_context reads them via globals() on every dispatch so
 # tests that monkeypatch mcp_server.server.<name> keep working (ctx.fns.<name>).
 from .composites import capture_state, debug_until, flash_and_run, run_for_duration  # noqa: F401
+from .debug_config import load_debug_config as _load_debug_config_file
 from .debug_profile import DebugProfileStore
 from .debug_session import SessionManager
 from .error_taxonomy import classify_error
@@ -41,14 +42,13 @@ from .memory_guard import MemoryWriteGuard
 # reason as the composites above: _make_context reads them via globals() on every dispatch
 # so tests that monkeypatch mcp_server.server.<name> keep working (ctx.fns.<name>).
 from .openocd_config import detect_probe, find_openocd_scripts, set_probe_cache_generation, suggest_server_args  # noqa: F401
+from .profile_memory import remembered_config as _remembered_config
+from .profile_memory import restore_enabled as _restore_enabled
 from .scenario import load_scenario, replay_scenario, step_summary
 from .server_metadata import SERVER_INSTRUCTIONS
 from .session_journal import SessionJournal
 from .svd_parser import SVDParser
 from .tool_response import call_tool_result, content_error, content_success
-from .tool_surface import (
-    CORE_TOOLS as _CORE_TOOLS,
-)
 from .tool_surface import (
     MERGED as _MERGED,
 )
@@ -57,6 +57,9 @@ from .tool_surface import (
 )
 from .tool_surface import (
     advertised_tools as _advertised_tools,
+)
+from .tool_surface import (
+    client_visible as _client_visible,
 )
 from .tool_surface import (
     read_only_actions as _read_only_actions,
@@ -186,9 +189,47 @@ def _resolve_session(arguments: dict):
     sid = arguments.get("session") or "default"
     if sid == "default":
         g = globals()
-        return types.SimpleNamespace(id="default", **{a: g[_DEFAULT_SESSION_GLOBALS.get(a, a)]
+        sess = types.SimpleNamespace(id="default", **{a: g[_DEFAULT_SESSION_GLOBALS.get(a, a)]
                                                        for a in _SESSION_ATTRS})
-    return session_manager.get(sid)
+    else:
+        sess = session_manager.get(sid)
+    _maybe_restore_profile(sess)
+    return sess
+
+
+def _maybe_restore_profile(sess) -> None:
+    """Reload the last valid YAML for this session when its profile is empty.
+
+    Runs on the first use after a process start. A profile that already holds
+    fields is left alone, so an explicit set() in this process is not overwritten.
+    A missing file, a failed read, or STM32_GDB_MCP_RESTORE_PROFILE=0 leaves the
+    profile empty and lets the tool call proceed.
+    """
+    if not _restore_enabled():
+        return
+    try:
+        if sess.debug_profile.get():
+            return
+    except Exception:  # noqa: BLE001 - a broken profile must not take down every tool
+        return
+    path = _remembered_config(sess.id)
+    if not path or not os.path.isfile(path):
+        return
+    try:
+        result = _load_debug_config_file(path)
+        if not result.get("validation", {}).get("valid"):
+            return
+        allowed = sess.debug_profile.ALLOWED_FIELDS
+        sess.debug_profile.update({
+            key: value
+            for key, value in result["config"].items()
+            if key in allowed
+        })
+        svd_path = result["config"].get("svd_path")
+        if svd_path:
+            sess.svd_parser.load(svd_path)
+    except Exception:  # noqa: BLE001 - a stale path must not fail an unrelated tool
+        logger.warning("stored debug config %s could not be restored", path, exc_info=True)
 
 
 # One threading.Lock per session id. GDB dispatch is synchronous and blocking, and every
@@ -419,9 +460,10 @@ async def handle_list_tools() -> list[Tool]:
     # via call(tool, args).
     advertised = _advertised_tools(_tools)
     _tool_catalog = {tool.name: tool for tool in advertised}
-    if os.environ.get("STM32_GDB_MCP_COMPACT"):
-        return [t for t in advertised if t.name in _CORE_TOOLS]
-    return advertised
+    # Compact mode hides everything outside the debug loop. Design tools
+    # (netlist, clocks, acceptance) stay unlisted unless STM32_GDB_MCP_DESIGN=1.
+    # The catalog above keeps the full surface so tool_help and call still work.
+    return [t for t in advertised if _client_visible(t.name)]
 
 
 # (_adapter_speed_khz moved to tools/session_tools.py)

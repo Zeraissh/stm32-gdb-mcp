@@ -585,9 +585,10 @@ class HubManager:
             if not profile:
                 return HubUnavailableError(
                     f"hub channel unmapped: the debug profile for {who} is EMPTY, so no hub config "
-                    f"was ever loaded into it. The profile is per-session and in-memory only: "
-                    f"loading a rack config into one session leaves every other session empty, and "
-                    f"a server restart clears them all.{shared} Load it into this session: {load}.",
+                    f"was ever loaded into it. The profile is per-session. A restart reloads only "
+                    f"the last YAML successfully loaded into this same session name; unsaved "
+                    f"debug_profile(action=set) edits are not kept, and another session's config "
+                    f"is never inherited.{shared} Load it into this session: {load}.",
                     next_actions=[load, "debug_profile(action=get)"],
                 )
             return HubUnavailableError(

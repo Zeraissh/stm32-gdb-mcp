@@ -1,0 +1,15 @@
+{
+  "name": "stm32-debug-kit",
+  "displayName": "STM32 Debug Kit",
+  "version": "0.11.1",
+  "description": "Autonomous STM32 hardware debugging for AI agents: the stm32-gdb-mcp server plus the debug and SWO skills.",
+  "mcpServers": {
+    "stm32-gdb-mcp": {
+      "command": "python",
+      "args": ["${CURSOR_PLUGIN_ROOT}/scripts/run_mcp_server.py"],
+      "env": {
+        "STM32_GDB_MCP_COMPACT": "1"
+      }
+    }
+  }
+}
