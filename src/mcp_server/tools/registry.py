@@ -43,7 +43,7 @@ def register(tool: Tool) -> Callable[[Handler], Handler]:
 # holds this constant; append new tools at the position they should advertise.
 TOOL_ORDER: list[str] = [
     "start_debug_session", "stop_debug_session", "self_check", "detect_probe", "suggest_server_args",
-    "set_adapter_speed", "batch", "call", "call_read", "tool_help", "mcp_info", "recover_session",
+    "set_adapter_speed", "batch", "batch_read", "call", "call_read", "tool_help", "mcp_info", "recover_session",
     "check_session_health",
     "describe_hub", "set_hub_power", "set_hub_data", "power_cycle_target", "measure_hub_channel",
     "discover_hub_map", "hub_dashboard",

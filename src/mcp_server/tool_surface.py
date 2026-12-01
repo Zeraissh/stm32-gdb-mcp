@@ -42,7 +42,7 @@ CORE_TOOLS = {
     "read_memory", "write_memory", "read_variable", "read_call_stack",
     "reconstruct_fault_context", "analyze_stack",
     "logging", "read_peripheral_register",
-    "batch", "call", "call_read", "run_scenario", "get_session", "report_issue",
+    "batch", "batch_read", "call", "call_read", "run_scenario", "get_session", "report_issue",
     "list_sessions", "close_session", "tool_help",
     # Compact mode hides most of the surface, which is itself the leading
     # explanation for "the tool I want is missing" -- so the one tool that reports
@@ -89,8 +89,10 @@ MERGED = {
     "breakpoint": ("action",
         {"set": "set_breakpoint", "delete": "delete_breakpoint", "list": "list_breakpoints", "watch": "set_watchpoint"},
         "Breakpoint / watchpoint management.",
-        "action=set(location[,condition,temporary,ignore_count]) | delete(breakpoint_id) | list | "
-        "watch(location,access_type). access_type=r|w|a."),
+        "action=set([location,breakpoints,condition,temporary,ignore_count]) | "
+        "delete([breakpoint_id,breakpoint_ids,all]) | list | "
+        "watch(location,access_type). access_type=r|w|a; set takes location or breakpoints=[...]; "
+        "delete takes breakpoint_id, breakpoint_ids, or all=true."),
     "expressions": ("action",
         {"assert": "assert_expressions", "capture": "capture_expressions", "compare": "compare_expressions_after_action"},
         "Evaluate C/GDB expressions.",
@@ -159,12 +161,14 @@ MERGED = {
          "cycle": "power_cycle_target", "measure": "measure_hub_channel",
          "discover": "discover_hub_map", "dashboard": "hub_dashboard"},
         "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling.",
-        "action=describe | power(state[,channel,confirm]) | data(state[,channel,exclusive,confirm]) | "
-        "cycle([channel,off_ms,settle_ms,confirm]) | "
+        "action=describe | power(state[,channel,channels,confirm]) | "
+        "data(state[,channel,channels,exclusive,confirm]) | "
+        "cycle([channel,channels,off_ms,settle_ms,confirm]) | "
         "measure([channel,duration_sec,interval_sec,all_channels]) | "
         "discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). "
         "dashboard serves a read-only live web page on 127.0.0.1 and returns its URL. "
-        "state=on|off; channel is 1-based and defaults to the session's mapped hub channel. "
+        "state=on|off; channel is 1-based and defaults to the session's mapped hub channel "
+        "(or pass channels=[...] for several ports at once). "
         "Removing port power cold-boots that board and un-enumerates its probe. "
         "Called directly, power/data/cycle need confirm=true while THIS session's own GDB server is live "
         "on that port. In local mode that check sees only the calling session; the shared hub daemon "
@@ -189,7 +193,7 @@ READ_ONLY_TOOLS = {
     "detect_probe", "describe_board", "validate_board", "describe_acceptance",
     "acceptance_loop_status", "describe_framework", "disassemble", "verify_flash",
     "sample_pc", "suggest_server_args", "capture_state", "wait_for_stop",
-    "call_read",
+    "call_read", "batch_read",
 }
 
 # Read-only singles that no read-only family covers. Admission rule: the tool
@@ -217,11 +221,11 @@ HARDWARE_WRITE_TOOLS = {
 GENERIC_DISPATCH_TOOLS = {"call", "batch", "run_scenario"}
 OPEN_WORLD_TOOLS = {"report_issue", "build_firmware"}
 
-# call_read forwards only to these, so it can be annotated read-only and skip the
-# permission prompt that call's destructive+open-world annotation forces. Compact
-# mode hides ~78 tools, roughly a third of them read-only; reaching those through
-# call meant a prompt they would never have triggered as direct tools.
-READ_ONLY_DISPATCH_EXCLUDED = {"call", "call_read", "batch", "run_scenario"}
+# call_read / batch_read forward only to read-only targets, so they can be annotated
+# read-only and skip the permission prompt that call/batch's destructive+open-world
+# annotation forces. Compact mode hides ~78 tools, roughly a third of them read-only;
+# reaching those through call or batch meant a prompt they would never have triggered.
+READ_ONLY_DISPATCH_EXCLUDED = {"call", "call_read", "batch", "batch_read", "run_scenario"}
 
 
 def design_mode_enabled() -> bool:

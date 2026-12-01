@@ -27,10 +27,51 @@ _CHANNEL = {
     "type": "integer",
     "description": "1-based hub channel. Defaults to the session's mapped hub channel.",
 }
+_CHANNELS = {
+    "type": "array",
+    "items": {"type": "integer"},
+    "description": "Multiple 1-based hub channels to act on in one call (alternative to channel).",
+}
 _CONFIRM = {
     "type": "boolean",
     "description": "Required to cut power/data when the guard is in confirm mode or a session is live.",
 }
+
+
+def _parse_channels(arguments: dict) -> list[int] | None:
+    raw = arguments.get("channels")
+    if raw is None:
+        return None
+    if arguments.get("channel") is not None:
+        raise ValueError("pass either 'channel' or 'channels', not both")
+    if not isinstance(raw, list) or not raw:
+        raise ValueError("'channels' must be a non-empty list of 1-based channel integers")
+    parsed: list[int] = []
+    for item in raw:
+        if isinstance(item, bool) or not isinstance(item, int):
+            raise ValueError(f"hub channel must be an integer, got {item!r}")
+        if item < 1:
+            raise ValueError(f"hub channel must be >= 1 (channels are 1-based), got {item}")
+        if item not in parsed:
+            parsed.append(item)
+    return parsed
+
+
+def _preflight_channels(ctx: ToolContext, manager, action: str, targets: list[int], confirm: bool) -> None:
+    """Validate every target channel and guard decision before mutating the first port."""
+    known = manager.channels()
+    for ch in targets:
+        if known and ch not in known:
+            raise HubUnavailableError(
+                f"hub channel {ch} does not exist; this hub has channels {list(known)}"
+            )
+    guard = getattr(manager, "guard", None)
+    if guard is not None:
+        for ch in targets:
+            decision = guard.evaluate(action, ch, confirm=confirm, live_session=_live_session(ctx, ch))
+            if decision["action"] == "blocked":
+                guard.audit(action, ch, decision)
+                raise HubGuardError(decision["reason"])
 
 
 def _manager(ctx: ToolContext):
@@ -121,24 +162,47 @@ def describe_hub(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 @register(Tool(
     name="set_hub_power",
     description=(
-        "Switches a hub port's power on or off. Powering off removes VBUS from whatever is on that "
-        "port, so it cold-boots the board and un-enumerates its probe. Requires confirm=true while "
-        "the guard is in confirm mode (the default) or a session has a live GDB server on the port."
+        "Switches one or more hub ports' power on or off. Powering off removes VBUS from whatever is on "
+        "that port, so it cold-boots the board and un-enumerates its probe. Pass 'channel' (or omit for "
+        "the session's mapped channel) or 'channels' for several ports at once. Requires confirm=true "
+        "while the guard is in confirm mode (the default) or a session has a live GDB server on the port."
     ),
     inputSchema={
         "type": "object",
-        "properties": {"state": _STATE, "channel": _CHANNEL, "confirm": _CONFIRM},
+        "properties": {"state": _STATE, "channel": _CHANNEL, "channels": _CHANNELS, "confirm": _CONFIRM},
         "required": ["state"],
     }
 ))
 def set_hub_power(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     try:
-        manager, channel, source = _resolve(ctx, arguments)
-        result = manager.power(channel, arguments["state"],
-                               confirm=bool(arguments.get("confirm")),
-                               live_session=_live_session(ctx, channel))
-        result["channel_source"] = source
-        return [content_success(result)]
+        targets = _parse_channels(arguments)
+        state = arguments["state"]
+        confirm = bool(arguments.get("confirm"))
+        if targets is None:
+            manager, channel, source = _resolve(ctx, arguments)
+            result = manager.power(channel, state,
+                                   confirm=confirm,
+                                   live_session=_live_session(ctx, channel))
+            result["channel_source"] = source
+            return [content_success(result)]
+
+        if state not in ("on", "off"):
+            raise ValueError(f"state must be 'on' or 'off', got {state!r}")
+        manager = _manager(ctx)
+        _preflight_channels(ctx, manager, f"power_{state}", targets, confirm)
+        results = []
+        for ch in targets:
+            res = manager.power(ch, state, confirm=confirm, live_session=_live_session(ctx, ch))
+            res["channel_source"] = "argument"
+            results.append(res)
+        return [content_success({
+            "action": f"power_{state}",
+            "state": state,
+            "channels": targets,
+            "count": len(results),
+            "results": results,
+            "channel_source": "argument",
+        })]
     except (HubUnavailableError, HubBusyError, HubGuardError) as exc:
         return _error(exc)
     except ValueError as exc:
@@ -148,19 +212,20 @@ def set_hub_power(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 @register(Tool(
     name="set_hub_data",
     description=(
-        "Connects or disconnects a hub port's USB2 data lines, leaving power untouched. This "
-        "un-enumerates a probe without rebooting the board it is attached to. With exclusive=true "
-        "every other port's data line is disconnected, so exactly one probe stays visible -- which "
-        "keeps start_debug_session's single-probe auto-select valid on a multi-board rack."
+        "Connects or disconnects one or more hub ports' USB2 data lines, leaving power untouched. This "
+        "un-enumerates a probe without rebooting the board it is attached to. With exclusive=true on a "
+        "single channel, every other port's data line is disconnected so exactly one probe stays visible "
+        "-- which keeps start_debug_session's single-probe auto-select valid on a multi-board rack."
     ),
     inputSchema={
         "type": "object",
         "properties": {
             "state": _STATE,
             "channel": _CHANNEL,
+            "channels": _CHANNELS,
             "exclusive": {
                 "type": "boolean",
-                "description": "With state=on, disconnect every other port's data line.",
+                "description": "With state=on on a single channel, disconnect every other port's data line.",
             },
             "confirm": _CONFIRM,
         },
@@ -169,28 +234,58 @@ def set_hub_power(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 ))
 def set_hub_data(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     try:
-        manager, channel, source = _resolve(ctx, arguments)
-        result = manager.data(channel, arguments["state"],
-                              confirm=bool(arguments.get("confirm")),
-                              live_session=_live_session(ctx, channel),
-                              exclusive=bool(arguments.get("exclusive")))
-        result["channel_source"] = source
-        # A half-done isolation must not read as success. The caller's next move is
-        # start_debug_session, whose single-probe auto-select is only safe when
-        # exactly one probe is left enumerated -- with two it picks whichever, and
-        # not touching the wrong board was the entire point of isolating.
-        if result.get("exclusive_incomplete"):
-            still_up = [entry["channel"] for entry in result["exclusive_incomplete"]]
+        targets = _parse_channels(arguments)
+        state = arguments["state"]
+        confirm = bool(arguments.get("confirm"))
+        exclusive = bool(arguments.get("exclusive"))
+        if targets is None:
+            manager, channel, source = _resolve(ctx, arguments)
+            result = manager.data(channel, state,
+                                  confirm=confirm,
+                                  live_session=_live_session(ctx, channel),
+                                  exclusive=exclusive)
+            result["channel_source"] = source
+            # A half-done isolation must not read as success. The caller's next move is
+            # start_debug_session, whose single-probe auto-select is only safe when
+            # exactly one probe is left enumerated -- with two it picks whichever, and
+            # not touching the wrong board was the entire point of isolating.
+            if result.get("exclusive_incomplete"):
+                still_up = [entry["channel"] for entry in result["exclusive_incomplete"]]
+                return [content_error(
+                    f"isolation is INCOMPLETE: channel {result['channel']} is on, but "
+                    f"{still_up} could not be disconnected, so more than one probe is still "
+                    "enumerated and start_debug_session may attach to the wrong board. "
+                    "Per-channel reasons are in raw_response.",
+                    code="hub_isolation_incomplete",
+                    raw_response=result,
+                    suggested_next_actions=["hub(action=describe)", "detect_probe"],
+                )]
+            return [content_success(result)]
+
+        if exclusive and len(targets) != 1:
             return [content_error(
-                f"isolation is INCOMPLETE: channel {result['channel']} is on, but "
-                f"{still_up} could not be disconnected, so more than one probe is still "
-                "enumerated and start_debug_session may attach to the wrong board. "
-                "Per-channel reasons are in raw_response.",
-                code="hub_isolation_incomplete",
-                raw_response=result,
-                suggested_next_actions=["hub(action=describe)", "detect_probe"],
+                "exclusive=true isolates a single probe; pass one channel, not multiple channels.",
+                code="invalid_argument",
             )]
-        return [content_success(result)]
+        if state not in ("on", "off"):
+            raise ValueError(f"state must be 'on' or 'off', got {state!r}")
+        manager = _manager(ctx)
+        _preflight_channels(ctx, manager, f"data_{state}", targets, confirm)
+        results = []
+        for ch in targets:
+            res = manager.data(ch, state, confirm=confirm,
+                               live_session=_live_session(ctx, ch),
+                               exclusive=exclusive)
+            res["channel_source"] = "argument"
+            results.append(res)
+        return [content_success({
+            "action": f"data_{state}",
+            "state": state,
+            "channels": targets,
+            "count": len(results),
+            "results": results,
+            "channel_source": "argument",
+        })]
     except (HubUnavailableError, HubBusyError, HubGuardError) as exc:
         return _error(exc)
     except ValueError as exc:
@@ -366,17 +461,19 @@ def measure_hub_channel(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 @register(Tool(
     name="power_cycle_target",
     description=(
-        "Removes power from a hub port and restores it: a true cold boot of whatever is on that "
-        "port, and the only in-band way to clear a wedged probe USB endpoint. On models with an "
-        "ADC the voltage during the off window is measured and reported, so a rail that never "
-        "actually collapsed (bulk capacitance, a second supply, a coin cell) is flagged instead "
-        "of being reported as a cold boot that did not happen. Requires confirm=true while the "
-        "guard is in confirm mode or a session has a live GDB server on the port."
+        "Removes power from one or more hub ports and restores it: a true cold boot of whatever is on "
+        "each port, and the only in-band way to clear a wedged probe USB endpoint. Pass 'channel' (or "
+        "omit for the session's mapped channel) or 'channels' for several ports. On models with an ADC "
+        "the voltage during the off window is measured and reported, so a rail that never actually "
+        "collapsed (bulk capacitance, a second supply, a coin cell) is flagged instead of being reported "
+        "as a cold boot that did not happen. Requires confirm=true while the guard is in confirm mode "
+        "or a session has a live GDB server on the port."
     ),
     inputSchema={
         "type": "object",
         "properties": {
             "channel": _CHANNEL,
+            "channels": _CHANNELS,
             "off_ms": {"type": "integer", "description": "Milliseconds to hold power off (default 400)."},
             "settle_ms": {"type": "integer", "description": "Milliseconds to wait after restoring power (default 1500)."},
             "confirm": _CONFIRM,
@@ -385,20 +482,54 @@ def measure_hub_channel(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 ))
 def power_cycle_target(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     try:
-        manager, channel, source = _resolve(ctx, arguments)
+        targets = _parse_channels(arguments)
         profile_cycle = (ctx.debug_profile.get().get("hub") or {}).get("power_cycle") or {}
-        result = manager.power_cycle(
-            channel,
-            off_ms=int(arguments.get("off_ms", profile_cycle.get("off_ms", 400))),
-            settle_ms=int(arguments.get("settle_ms", profile_cycle.get("settle_ms", 1500))),
-            confirm=bool(arguments.get("confirm")),
-            live_session=_live_session(ctx, channel),
-        )
-        result["channel_source"] = source
+        off_ms = int(arguments.get("off_ms", profile_cycle.get("off_ms", 400)))
+        settle_ms = int(arguments.get("settle_ms", profile_cycle.get("settle_ms", 1500)))
+        confirm = bool(arguments.get("confirm"))
+        if targets is None:
+            manager, channel, source = _resolve(ctx, arguments)
+            result = manager.power_cycle(
+                channel,
+                off_ms=off_ms,
+                settle_ms=settle_ms,
+                confirm=confirm,
+                live_session=_live_session(ctx, channel),
+            )
+            result["channel_source"] = source
+            next_actions = ["recover_session", "self_check"]
+            if result.get("browned_out") is False:
+                next_actions = ["hub(action=cycle, off_ms=2000)", "hub(action=describe)"]
+            return [content_success(result, suggested_next_actions=next_actions)]
+
+        manager = _manager(ctx)
+        _preflight_channels(ctx, manager, "power_off", targets, confirm)
+        results = []
+        for ch in targets:
+            res = manager.power_cycle(
+                ch,
+                off_ms=off_ms,
+                settle_ms=settle_ms,
+                confirm=confirm,
+                live_session=_live_session(ctx, ch),
+            )
+            res["channel_source"] = "argument"
+            results.append(res)
         next_actions = ["recover_session", "self_check"]
-        if result.get("browned_out") is False:
+        if any(r.get("browned_out") is False for r in results):
             next_actions = ["hub(action=cycle, off_ms=2000)", "hub(action=describe)"]
-        return [content_success(result, suggested_next_actions=next_actions)]
+        return [content_success(
+            {
+                "action": "power_cycle",
+                "channels": targets,
+                "count": len(results),
+                "off_ms": off_ms,
+                "settle_ms": settle_ms,
+                "results": results,
+                "channel_source": "argument",
+            },
+            suggested_next_actions=next_actions,
+        )]
     except (HubUnavailableError, HubBusyError, HubGuardError) as exc:
         return _error(exc)
     except ValueError as exc:

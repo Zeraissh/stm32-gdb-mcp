@@ -6,6 +6,7 @@ import sys
 import threading
 import time
 import types
+from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
@@ -184,13 +185,13 @@ set_probe_cache_generation(lambda: globals()["hub_manager"].bus_generation()
                            if hasattr(globals()["hub_manager"], "bus_generation") else None)
 
 
-def _resolve_session(arguments: dict):
+def _resolve_session(arguments: dict) -> Any:
     """Return the per-target object bundle for arguments['session'] (default 'default')."""
     sid = arguments.get("session") or "default"
     if sid == "default":
         g = globals()
-        sess = types.SimpleNamespace(id="default", **{a: g[_DEFAULT_SESSION_GLOBALS.get(a, a)]
-                                                       for a in _SESSION_ATTRS})
+        sess: Any = types.SimpleNamespace(id="default", **{a: g[_DEFAULT_SESSION_GLOBALS.get(a, a)]
+                                                            for a in _SESSION_ATTRS})
     else:
         sess = session_manager.get(sid)
     _maybe_restore_profile(sess)
@@ -319,11 +320,13 @@ async def handle_list_tools() -> list[Tool]:
         Tool(
             name="batch",
             description="Runs several tool calls in ONE round trip and returns ALL their full "
-                        "results — the fastest way to do a sequence of operations (e.g. read "
-                        "registers + backtrace + several variables) without per-call latency. "
-                        "ok is false if ANY step failed; data.succeeded/data.failed count the "
-                        "outcomes (count/total only count steps run vs requested). Pass session "
-                        "to run every step against a named debug session.",
+                        "results — the fastest way to do a sequence of operations without per-call "
+                        "latency. Prefer batch_read when every step only reads state so the call "
+                        "needs no approval prompt. Set parallel=true on a multi-board rack to run "
+                        "steps targeting different sessions concurrently while keeping steps on the "
+                        "same session in order. ok is false if ANY step failed; "
+                        "data.succeeded/data.failed count the outcomes (count/total only count steps "
+                        "run vs requested). Pass session to run every step against a named session.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -339,7 +342,43 @@ async def handle_list_tools() -> list[Tool]:
                             "required": ["tool"]
                         }
                     },
-                    "stop_on_error": {"type": "boolean", "description": "Stop at the first failing step (default false)."}
+                    "stop_on_error": {"type": "boolean", "description": "Stop at the first failing step (default false)."},
+                    "parallel": {
+                        "type": "boolean",
+                        "description": "Run steps targeting different sessions concurrently while preserving order within each session (default false).",
+                    },
+                },
+                "required": ["steps"]
+            }
+        ),
+        Tool(
+            name="batch_read",
+            description="Like batch, but restricted to steps that only READ state — so it carries "
+                        "readOnlyHint=true and skips the approval prompt that batch's destructive "
+                        "annotation raises. Every step is checked up front with the same per-action "
+                        "gate as call_read (e.g. debug_profile action='get' passes, action='set' is "
+                        "refused before any step runs). Supports stop_on_error and parallel=true "
+                        "across sessions.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array",
+                        "description": "Ordered read-only tool calls, each {tool, args}.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "tool": {"type": "string"},
+                                "args": {"type": "object"}
+                            },
+                            "required": ["tool"]
+                        }
+                    },
+                    "stop_on_error": {"type": "boolean", "description": "Stop at the first failing step (default false)."},
+                    "parallel": {
+                        "type": "boolean",
+                        "description": "Run steps targeting different sessions concurrently while preserving order within each session (default false).",
+                    },
                 },
                 "required": ["steps"]
             }
@@ -565,6 +604,22 @@ def _with_forwarded_session(outer: dict, inner_args):
 _JOURNAL_SKIP = {"get_session", "clear_session_journal"}
 
 
+def _read_only_refusal_detail(inner: object, inner_args: object, *, missing_msg: str) -> str:
+    readable = _read_only_actions(inner, inner_args)
+    arg_hint = _read_only_arg_hint(inner, inner_args)
+    if inner is None:
+        return missing_msg
+    if arg_hint:
+        # An argument-guarded tool IS read-only in another form. Saying only "not a
+        # read-only tool" would be false and would hide the form that works -- and in
+        # compact mode, where the tool is hidden, call_read/batch_read is the route to it.
+        return arg_hint
+    if readable and isinstance(inner, str) and inner in _MERGED:
+        return (f"'{inner}' is read-only only for "
+                f"{_MERGED[inner][0]}={'|'.join(readable)}; this call is not.")
+    return f"'{inner}' is not a read-only tool."
+
+
 @server.call_tool()
 async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
     if arguments is None:
@@ -574,7 +629,10 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
         return call_tool_result(await _run_scenario(arguments))
 
     if name == "batch":
-        return call_tool_result(await _run_batch(arguments))
+        return call_tool_result(await _run_batch(arguments, read_only=False))
+
+    if name == "batch_read":
+        return call_tool_result(await _run_batch(arguments, read_only=True))
 
     if name in ("call", "call_read"):
         # `args` is forwarded as the inner tool's whole argument mapping, so a
@@ -593,9 +651,9 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
 
     if name == "call":
         inner = arguments.get("tool")
-        if inner in (None, "call", "batch", "run_scenario"):
+        if inner in (None, "call", "batch", "batch_read", "run_scenario"):
             return call_tool_result([content_error(
-                "call needs a 'tool' name (not call/batch/run_scenario).", code="invalid_call")])
+                "call needs a 'tool' name (not call/batch/batch_read/run_scenario).", code="invalid_call")])
         return await handle_call_tool(inner, _with_forwarded_session(arguments, arguments.get("args", {})))
 
     if name == "call_read":
@@ -604,29 +662,15 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
         # and debug_profile(action=set) writes. Refusing both taught agents to fall
         # back to `call` -- the approval-prompting path -- for pure reads, which
         # inverts the whole point of call_read. Unknown/missing action => refused.
-        if _read_only_dispatch_target(inner, arguments.get("args")) is None:
-            inner_args = arguments.get("args")
-            readable = _read_only_actions(inner, inner_args)
-            arg_hint = _read_only_arg_hint(inner, inner_args)
-            if inner is None:
-                detail = "call_read needs a 'tool' name."
-            elif arg_hint:
-                # An argument-guarded tool IS read-only in another form. Saying
-                # only "not a read-only tool" would be false and would hide the
-                # form that works -- and in compact mode, where the tool is
-                # hidden, call_read is the only route to it.
-                detail = arg_hint
-            elif readable:
-                detail = (f"'{inner}' is read-only only for "
-                          f"{_MERGED[inner][0]}={'|'.join(readable)}; this call is not.")
-            else:
-                detail = f"'{inner}' is not a read-only tool."
+        inner_args = arguments.get("args")
+        if _read_only_dispatch_target(inner, inner_args) is None:
+            detail = _read_only_refusal_detail(inner, inner_args, missing_msg="call_read needs a 'tool' name.")
             return call_tool_result([content_error(
                 f"{detail} call_read only forwards to tools that read state; "
                 f"use call(tool=..., args=...) for anything that writes.",
                 code="not_read_only",
                 suggested_next_actions=["call", "tool_help"])])
-        return await handle_call_tool(inner, _with_forwarded_session(arguments, arguments.get("args", {})))
+        return await handle_call_tool(inner, _with_forwarded_session(arguments, inner_args or {}))
 
     sid = arguments.get("session") or "default"
     if sid != "default":
@@ -675,23 +719,124 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
     return call_tool_result(result)
 
 
-async def _run_batch(arguments: dict) -> list[TextContent]:
+async def _run_batch(arguments: dict, *, read_only: bool = False) -> list[TextContent]:
     """Execute several tool calls in one round trip, returning all full results."""
-    steps = arguments.get("steps") or []
+    caller = "batch_read" if read_only else "batch"
+    raw_steps = arguments.get("steps")
+    if raw_steps is None:
+        steps: list[dict] = []
+    elif isinstance(raw_steps, list):
+        steps = raw_steps
+    else:
+        return [content_error(
+            f"{caller} needs 'steps' to be an array of {{tool, args}} objects, got {type(raw_steps).__name__}.",
+            code="invalid_arguments",
+            suggested_next_actions=["tool_help"],
+        )]
+
     stop_on_error = arguments.get("stop_on_error", False)
-    results = []
+    if not isinstance(stop_on_error, bool):
+        return [content_error(
+            f"{caller} needs 'stop_on_error' to be a boolean, got {type(stop_on_error).__name__}.",
+            code="invalid_argument",
+        )]
+    parallel = arguments.get("parallel", False)
+    if not isinstance(parallel, bool):
+        return [content_error(
+            f"{caller} needs 'parallel' to be a boolean, got {type(parallel).__name__}.",
+            code="invalid_argument",
+        )]
+
+    for idx, step in enumerate(steps):
+        if not isinstance(step, dict):
+            return [content_error(
+                f"{caller} step {idx} must be an object {{tool, args}}, got {type(step).__name__}.",
+                code="invalid_arguments",
+                suggested_next_actions=["tool_help"],
+            )]
+        step_args = step.get("args", {})
+        if step_args is not None and not isinstance(step_args, dict):
+            return [content_error(
+                f"{caller} step {idx} needs 'args' to be an object, got {type(step_args).__name__}.",
+                code="invalid_arguments",
+                suggested_next_actions=["tool_help"],
+            )]
+        if not isinstance(step.get("tool"), str) or not step["tool"].strip():
+            return [content_error(
+                f"{caller} step {idx} needs a non-empty 'tool' string.",
+                code="invalid_arguments",
+                suggested_next_actions=["tool_help"],
+            )]
+
+    # Fail closed BEFORE running step 0: a batch_read containing a write at step N
+    # must execute zero steps rather than half-running and refusing mid-way.
+    if read_only:
+        for idx, step in enumerate(steps):
+            inner = step["tool"]
+            inner_args = step.get("args") or {}
+            if _read_only_dispatch_target(inner, inner_args) is None:
+                detail = _read_only_refusal_detail(
+                    inner, inner_args, missing_msg=f"step {idx} needs a 'tool' name."
+                )
+                return [content_error(
+                    f"step {idx}: {detail} batch_read only runs tools that read state; "
+                    f"use batch(steps=...) for sequences that write.",
+                    code="not_read_only",
+                    suggested_next_actions=["batch", "call", "tool_help"],
+                )]
+
+    results: list[dict] = []
     next_actions: list[str] = []
-    for step in steps:
-        args = _with_forwarded_session(arguments, step.get("args", {}))
-        payload = json.loads((await handle_call_tool(step["tool"], args))[0].text)
-        ok = bool(payload.get("ok"))
-        results.append({"tool": step["tool"], "ok": ok, "data": payload.get("data"), "error": payload.get("error")})
-        if not ok:
-            for action in payload.get("suggested_next_actions") or []:
-                if action not in next_actions:
-                    next_actions.append(action)
-        if stop_on_error and not ok:
-            break
+
+    def _collect_actions(suggested) -> None:
+        for action in suggested or []:
+            if action not in next_actions:
+                next_actions.append(action)
+
+    by_session: dict[str, list[int]] = {}
+    if parallel and len(steps) > 1:
+        for idx, step in enumerate(steps):
+            eff = _with_forwarded_session(arguments, step.get("args") or {})
+            sid = (eff.get("session") if isinstance(eff, dict) else None) or "default"
+            by_session.setdefault(sid, []).append(idx)
+
+    if parallel and len(by_session) > 1:
+        slot_results: dict[int, tuple[dict, list[str]]] = {}
+        abort = False
+
+        async def _run_session_queue(indices: list[int]) -> None:
+            nonlocal abort
+            for idx in indices:
+                if stop_on_error and abort:
+                    break
+                step = steps[idx]
+                args = _with_forwarded_session(arguments, step.get("args") or {})
+                payload = json.loads((await handle_call_tool(step["tool"], args))[0].text)
+                ok = bool(payload.get("ok"))
+                slot_results[idx] = (
+                    {"tool": step["tool"], "ok": ok, "data": payload.get("data"), "error": payload.get("error")},
+                    list(payload.get("suggested_next_actions") or []) if not ok else [],
+                )
+                if not ok and stop_on_error:
+                    abort = True
+                    break
+
+        await asyncio.gather(*(_run_session_queue(idxs) for idxs in by_session.values()))
+        for idx in sorted(slot_results):
+            entry, suggested = slot_results[idx]
+            results.append(entry)
+            if not entry["ok"]:
+                _collect_actions(suggested)
+    else:
+        for step in steps:
+            args = _with_forwarded_session(arguments, step.get("args") or {})
+            payload = json.loads((await handle_call_tool(step["tool"], args))[0].text)
+            ok = bool(payload.get("ok"))
+            results.append({"tool": step["tool"], "ok": ok, "data": payload.get("data"), "error": payload.get("error")})
+            if not ok:
+                _collect_actions(payload.get("suggested_next_actions"))
+            if stop_on_error and not ok:
+                break
 
     failed = [r for r in results if not r["ok"]]
     data = {
@@ -703,6 +848,8 @@ async def _run_batch(arguments: dict) -> list[TextContent]:
         "succeeded": len(results) - len(failed),
         "failed": len(failed),
     }
+    if parallel:
+        data["parallel"] = True
     if not failed:
         return [content_success(data)]
 

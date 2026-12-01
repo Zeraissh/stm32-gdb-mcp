@@ -15,10 +15,10 @@ observe -> orient (symbolize) -> hypothesize -> act safely -> verify.
 If this server fails during tool discovery, read the startup log path from the system
 temp directory, stm32-gdb-mcp/startup.log (mcp_info reports the absolute path once the
 server is up). A tool missing from your list is still reachable: call(tool="<name>", args={...}),
-or several at once with batch. Reads go through call_read so they skip the approval prompt
-that call can raise. Netlist, clock, framework, and acceptance tools are unlisted unless
-STM32_GDB_MCP_DESIGN=1; call still runs them. If a tool you expect does not exist at all,
-call mcp_info before guessing which build is serving you. Schemas: tool_help.
+or several at once with batch. Reads go through call_read (or batch_read for several at once)
+so they skip the approval prompt that call and batch can raise. Netlist, clock, framework, and
+acceptance tools are unlisted unless STM32_GDB_MCP_DESIGN=1; call still runs them. If a tool you
+expect does not exist at all, call mcp_info before guessing which build is serving you. Schemas: tool_help.
 
 Families take a discriminator. breakpoint(action=set|delete|list|watch),
 logging(action=start|stop|get|clear, channel=rtt|swo|uart),
