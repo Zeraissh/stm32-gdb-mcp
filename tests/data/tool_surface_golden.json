@@ -516,11 +516,15 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Flashes a compiled firmware binary to the target. Accepts GCC .elf or Keil .axf. By default it then resets and RUNS the firmware (Keil-style 'Load + Run'). Pass reset_run=false to flash only (e.g. to set breakpoints before the firmware starts). Refuses (elf_layout_unsupported) an image GDB would flash incompletely, such as a Keil ARMCC5 AXF whose RW initializer lies outside its segment; flash its fromelf BIN instead.",
+   "description": "Flashes firmware to the target, then by default resets and RUNS it (Keil-style 'Load + Run'). Pass reset_run=false to flash only. ELF and Keil AXF go through GDB load and bring their own symbols. A .bin is programmed by the running server at address (default 0x08000000): OpenOCD 'program <file> <address> verify', or J-Link loadbin plus verifybin. st-util cannot program a raw BIN. After a BIN program, symbols load from the symbols argument, or from the profile elf_path when that is a different file. Refuses (elf_layout_unsupported) an AXF GDB would flash incompletely; convert it with fromelf --bin and flash that .bin.",
    "inputSchema": {
     "properties": {
+     "address": {
+      "description": "Load address for a .bin, e.g. '0x08000000' (the default). Ignored for ELF/AXF.",
+      "type": "string"
+     },
      "file_path": {
-      "description": "Absolute path to the compiled firmware file (e.g. .elf/.axf).",
+      "description": "Firmware to flash: .elf, .axf, or a raw .bin.",
       "type": "string"
      },
      "reset_run": {
@@ -529,6 +533,10 @@
      },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
+      "type": "string"
+     },
+     "symbols": {
+      "description": "ELF/AXF to load symbols from after a BIN program. Defaults to the profile elf_path when that is a different file. Ignored for ELF/AXF.",
       "type": "string"
      }
     },
@@ -702,11 +710,15 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "One-call bring-up: flash an ELF (loads symbols), reset-halt, set a temporary breakpoint at an entry point (default 'main'), run to it, and return the decoded stop context. With hub_channel (or usb_location) and no session running, it starts one pinned to that probe first -- so 'flash the firmware on channel 4' is this single call, on a bench with several probes, without disconnecting any of the others.",
+   "description": "One-call bring-up: flash an ELF (loads symbols) or a .bin (programs it at address, default 0x08000000, then loads symbols from symbols or the profile elf_path), reset-halt, set a temporary breakpoint at an entry point (default 'main'), run to it, and return the decoded stop context. With hub_channel (or usb_location) and no session running, it starts one pinned to that probe first -- so 'flash the firmware on channel 4' is this single call, on a bench with several probes, without disconnecting any of the others.",
    "inputSchema": {
     "properties": {
+     "address": {
+      "description": "Load address for a .bin (default 0x08000000). Ignored for ELF/AXF.",
+      "type": "string"
+     },
      "file_path": {
-      "description": "Path to the ELF to flash.",
+      "description": "Path to the ELF/AXF, or a raw .bin.",
       "type": "string"
      },
      "hub_channel": {
@@ -723,6 +735,10 @@
      },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
+      "type": "string"
+     },
+     "symbols": {
+      "description": "ELF/AXF whose symbols to load after a BIN program. Defaults to the profile elf_path.",
       "type": "string"
      },
      "timeout_sec": {

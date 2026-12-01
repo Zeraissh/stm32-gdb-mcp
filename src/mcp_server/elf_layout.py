@@ -138,7 +138,8 @@ def check_flashable(path: str) -> None:
         f"outside its segment's address range). {detail}. GDB's load would leave that "
         "flash range unprogrammed and the RW data uninitialized after reset. This is the "
         "Keil ARMCC5 armlink layout; convert it with "
-        "'fromelf --bin --output fw.bin <file>.axf' and program the BIN at the flash base "
-        "(e.g. STM32CubeProgrammer, or OpenOCD 'program fw.bin 0x08000000 verify'), then "
-        "load_symbols with the AXF to debug."
+        "'fromelf --bin --output fw.bin <file>.axf', then flash_firmware(file_path='fw.bin') "
+        "— it programs the BIN at 0x08000000 through the running OpenOCD session "
+        "(pass address= to override) — and load_symbols with the AXF, or pass "
+        "symbols='<file>.axf' on that flash_firmware call."
     )

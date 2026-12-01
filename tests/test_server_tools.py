@@ -745,6 +745,126 @@ def test_flash_firmware_resets_and_runs_by_default(monkeypatch):
     assert ("reset_run", "monitor reset run") in calls
 
 
+def test_flash_firmware_programs_a_bin_through_openocd_and_loads_profile_symbols(monkeypatch, tmp_path):
+    import mcp_server.server as server_module
+
+    image = tmp_path / "fw.bin"
+    image.write_bytes(b"\x00\x20\x00\x08")
+    calls = []
+
+    class FakeClient:
+        def load_firmware(self, path):
+            pytest.fail("a BIN must not go through GDB load")
+
+        def load_binary(self, path, address=None, server_type=None):
+            calls.append(("bin", path, address, server_type))
+            return [{"message": "done"}]
+
+        def load_symbols(self, path):
+            calls.append(("symbols", path))
+            return [{"message": "symbols"}]
+
+        def reset_run(self, command):
+            calls.append(("reset_run", command))
+            return [{"message": "running"}]
+
+    class FakeManager:
+        server_type = "openocd"
+
+    class FakeProfile:
+        def get(self):
+            return {"elf_path": "build/fw.axf", "server_type": "openocd"}
+
+    monkeypatch.setattr(server_module, "gdb_client", FakeClient())
+    monkeypatch.setattr(server_module, "gdb_manager", FakeManager())
+    monkeypatch.setattr(server_module, "debug_profile", FakeProfile())
+
+    payload = _payload(asyncio.run(handle_call_tool("flash_firmware", {"file_path": str(image)})))
+
+    assert payload["ok"] is True
+    assert payload["data"]["image"] == "bin"
+    assert payload["data"]["address"] == "0x08000000"
+    assert payload["data"]["symbols_loaded"] is True
+    assert payload["data"]["symbols_path"] == "build/fw.axf"
+    assert payload["data"]["reset_run"] is True
+    assert calls == [
+        ("bin", str(image), 0x08000000, "openocd"),
+        ("symbols", "build/fw.axf"),
+        ("reset_run", "monitor reset run"),
+    ]
+
+
+def test_flash_firmware_bin_address_override_and_symbol_failure_keep_the_flash(monkeypatch, tmp_path):
+    import mcp_server.server as server_module
+
+    image = tmp_path / "app.bin"
+    image.write_bytes(b"\x00")
+
+    class FakeClient:
+        def load_binary(self, path, address=None, server_type=None):
+            return [{"message": "programmed"}]
+
+        def load_symbols(self, path):
+            raise RuntimeError("No such file or directory")
+
+        def reset_run(self, command):
+            return [{"message": "running"}]
+
+    class FakeManager:
+        server_type = "openocd"
+
+    class FakeProfile:
+        def get(self):
+            return {}
+
+    monkeypatch.setattr(server_module, "gdb_client", FakeClient())
+    monkeypatch.setattr(server_module, "gdb_manager", FakeManager())
+    monkeypatch.setattr(server_module, "debug_profile", FakeProfile())
+
+    payload = _payload(asyncio.run(handle_call_tool("flash_firmware", {
+        "file_path": str(image),
+        "address": "0x08010000",
+        "symbols": "missing.axf",
+        "reset_run": False,
+    })))
+
+    assert payload["ok"] is True
+    assert payload["data"]["address"] == "0x08010000"
+    assert payload["data"]["reset_run"] is False
+    assert payload["data"]["symbols_loaded"] is False
+    assert "No such file" in payload["data"]["symbols_error"]
+    assert "load_symbols" in payload["suggested_next_actions"]
+
+
+def test_flash_firmware_refuses_a_bin_on_st_util(monkeypatch, tmp_path):
+    import mcp_server.server as server_module
+
+    image = tmp_path / "fw.bin"
+    image.write_bytes(b"\x00")
+
+    class FakeClient:
+        def load_binary(self, path, address=None, server_type=None):
+            from mcp_server.bin_image import binary_program_commands
+            binary_program_commands(server_type, path, address)
+
+    class FakeManager:
+        server_type = "stlink"
+
+    class FakeProfile:
+        def get(self):
+            return {}
+
+    monkeypatch.setattr(server_module, "gdb_client", FakeClient())
+    monkeypatch.setattr(server_module, "gdb_manager", FakeManager())
+    monkeypatch.setattr(server_module, "debug_profile", FakeProfile())
+
+    payload = _payload(asyncio.run(handle_call_tool("flash_firmware", {"file_path": str(image)})))
+
+    assert payload["ok"] is False
+    assert payload["error"]["code"] == "invalid_argument"
+    assert "st-util" in payload["error"]["message"]
+
+
 def test_flash_firmware_flash_only_when_reset_run_false(monkeypatch):
     import mcp_server.server as server_module
 
