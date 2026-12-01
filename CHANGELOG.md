@@ -2,6 +2,22 @@
 
 ## [Unreleased]
 
+### Flashing a BIN / 烧录 BIN
+
+- `flash_firmware` and `flash_and_run` program a raw `.bin` through the running
+  debug server. OpenOCD runs `program <file> <address> verify`; J-Link runs
+  `loadbin` and `verifybin`. The address defaults to `0x08000000`. st-util has
+  no BIN programmer and returns `invalid_argument`. Symbols then load from the
+  `symbols` argument, or from the profile `elf_path` when that is a different
+  file, so a Keil AXF that `flash_firmware` refuses (`elf_layout_unsupported`)
+  can be converted with `fromelf --bin` and flashed here without leaving the
+  session. ELF and AXF flashing is unchanged. /
+  `flash_firmware` 和 `flash_and_run` 会通过当前调试 server 烧录 `.bin`。OpenOCD
+  执行 `program <file> <address> verify`，J-Link 执行 `loadbin` 和 `verifybin`，
+  地址默认 `0x08000000`。st-util 不能烧 BIN，会返回 `invalid_argument`。随后从
+  `symbols` 参数或 profile 里另一份 `elf_path` 加载符号。被拒绝的 Keil AXF
+  用 `fromelf --bin` 转成 BIN 后即可在本会话烧录。ELF/AXF 的烧录方式不变。
+
 ### Adopted GDB servers / 领养的 GDB server (#77)
 
 - `stop_debug_session` and `close_session` take `stop_adopted` (default false).
