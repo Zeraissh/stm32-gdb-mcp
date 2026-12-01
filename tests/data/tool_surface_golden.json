@@ -6,6 +6,7 @@
   "detect_probe",
   "suggest_server_args",
   "batch",
+  "batch_read",
   "call",
   "call_read",
   "tool_help",
@@ -241,9 +242,13 @@
     "openWorldHint": true,
     "readOnlyHint": false
    },
-   "description": "Runs several tool calls in ONE round trip and returns ALL their full results \u2014 the fastest way to do a sequence of operations (e.g. read registers + backtrace + several variables) without per-call latency. ok is false if ANY step failed; data.succeeded/data.failed count the outcomes (count/total only count steps run vs requested). Pass session to run every step against a named debug session.",
+   "description": "Runs several tool calls in ONE round trip and returns ALL their full results \u2014 the fastest way to do a sequence of operations without per-call latency. Prefer batch_read when every step only reads state so the call needs no approval prompt. Set parallel=true on a multi-board rack to run steps targeting different sessions concurrently while keeping steps on the same session in order. ok is false if ANY step failed; data.succeeded/data.failed count the outcomes (count/total only count steps run vs requested). Pass session to run every step against a named session.",
    "inputSchema": {
     "properties": {
+     "parallel": {
+      "description": "Run steps targeting different sessions concurrently while preserving order within each session (default false).",
+      "type": "boolean"
+     },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
       "type": "string"
@@ -277,6 +282,54 @@
     "type": "object"
    },
    "name": "batch"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Like batch, but restricted to steps that only READ state \u2014 so it carries readOnlyHint=true and skips the approval prompt that batch's destructive annotation raises. Every step is checked up front with the same per-action gate as call_read (e.g. debug_profile action='get' passes, action='set' is refused before any step runs). Supports stop_on_error and parallel=true across sessions.",
+   "inputSchema": {
+    "properties": {
+     "parallel": {
+      "description": "Run steps targeting different sessions concurrently while preserving order within each session (default false).",
+      "type": "boolean"
+     },
+     "session": {
+      "description": "Optional debug-session name. Omit for the default target.",
+      "type": "string"
+     },
+     "steps": {
+      "description": "Ordered read-only tool calls, each {tool, args}.",
+      "items": {
+       "properties": {
+        "args": {
+         "type": "object"
+        },
+        "tool": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "tool"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "stop_on_error": {
+      "description": "Stop at the first failing step (default false).",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "steps"
+    ],
+    "type": "object"
+   },
+   "name": "batch_read"
   },
   {
    "annotations": {
@@ -1236,7 +1289,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Reads a peripheral register using its name from the loaded SVD.",
+   "description": "Reads one peripheral register, a list of registers, or an entire peripheral from the loaded SVD. Pass peripheral + register for one register, peripheral + registers=['CR1','ISR'] (or dotted registers=['RCC.CR','USART1.ISR']) for several in one call, or peripheral alone to dump every safe-to-read register (skipping write-only and side-effecting data registers like DR/RDR).",
    "inputSchema": {
     "properties": {
      "peripheral": {
@@ -1244,18 +1297,21 @@
       "type": "string"
      },
      "register": {
-      "description": "Register name (e.g., 'ODR').",
+      "description": "Single register name (e.g., 'ODR' or 'GPIOA.ODR').",
       "type": "string"
+     },
+     "registers": {
+      "description": "Multiple register names (e.g., ['MODER', 'ODR'] or ['RCC.CR', 'GPIOA.MODER']).",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
      },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
       "type": "string"
      }
     },
-    "required": [
-     "peripheral",
-     "register"
-    ],
     "type": "object"
    },
    "name": "read_peripheral_register"
@@ -1267,7 +1323,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Reads and decodes a peripheral register with SVD bitfield names and enumerated values.",
+   "description": "Reads and decodes one peripheral register, a list of registers, or an entire peripheral with SVD bitfield names and enumerated values. Pass peripheral + register for one register, peripheral + registers=['CR1','ISR'] (or dotted registers=['RCC.CFGR','USART1.CR1']) for a batch, or peripheral alone to decode every safe-to-read register (skipping write-only and side-effecting data registers like DR/RDR).",
    "inputSchema": {
     "properties": {
      "peripheral": {
@@ -1275,18 +1331,21 @@
       "type": "string"
      },
      "register": {
-      "description": "Register name (e.g., 'MODER').",
+      "description": "Single register name (e.g., 'MODER' or 'GPIOA.MODER').",
       "type": "string"
+     },
+     "registers": {
+      "description": "Multiple register names (e.g., ['CR1', 'ISR'] or ['RCC.CR', 'USART1.CR1']).",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
      },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
       "type": "string"
      }
     },
-    "required": [
-     "peripheral",
-     "register"
-    ],
     "type": "object"
    },
    "name": "decode_peripheral_register"
@@ -2466,7 +2525,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Breakpoint / watchpoint management. action=set(location[,condition,temporary,ignore_count]) | delete(breakpoint_id) | list | watch(location,access_type). access_type=r|w|a.",
+   "description": "Breakpoint / watchpoint management. action=set([location,breakpoints,condition,temporary,ignore_count]) | delete([breakpoint_id,breakpoint_ids,all]) | list | watch(location,access_type). access_type=r|w|a; set takes location or breakpoints=[...]; delete takes breakpoint_id, breakpoint_ids, or all=true.",
    "inputSchema": {
     "oneOf": [
      {
@@ -2476,8 +2535,7 @@
        }
       },
       "required": [
-       "action",
-       "location"
+       "action"
       ],
       "title": "set"
      },
@@ -2488,8 +2546,7 @@
        }
       },
       "required": [
-       "action",
-       "breakpoint_id"
+       "action"
       ],
       "title": "delete"
      },
@@ -2542,9 +2599,54 @@
       ],
       "type": "string"
      },
+     "all": {
+      "description": "If true, delete every active breakpoint and watchpoint.",
+      "type": "boolean"
+     },
      "breakpoint_id": {
       "description": "ID of the breakpoint to delete (e.g., '1').",
       "type": "string"
+     },
+     "breakpoint_ids": {
+      "description": "List of breakpoint IDs to delete in one call (e.g., ['1', '2']).",
+      "items": {
+       "type": [
+        "string",
+        "integer"
+       ]
+      },
+      "type": "array"
+     },
+     "breakpoints": {
+      "description": "Batch of breakpoints to set, each a location string or {location, condition?, temporary?, ignore_count?}.",
+      "items": {
+       "oneOf": [
+        {
+         "type": "string"
+        },
+        {
+         "properties": {
+          "condition": {
+           "type": "string"
+          },
+          "ignore_count": {
+           "type": "integer"
+          },
+          "location": {
+           "type": "string"
+          },
+          "temporary": {
+           "type": "boolean"
+          }
+         },
+         "required": [
+          "location"
+         ],
+         "type": "object"
+        }
+       ]
+      },
+      "type": "array"
      },
      "condition": {
       "description": "Optional C expression; break only when it is non-zero, e.g. 'count > 5'.",
@@ -3642,7 +3744,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. action=describe | power(state[,channel,confirm]) | data(state[,channel,exclusive,confirm]) | cycle([channel,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). dashboard serves a read-only live web page on 127.0.0.1 and returns its URL. state=on|off; channel is 1-based and defaults to the session's mapped hub channel. Removing port power cold-boots that board and un-enumerates its probe. Called directly, power/data/cycle need confirm=true while THIS session's own GDB server is live on that port. In local mode that check sees only the calling session; the shared hub daemon covers every registered session. reset_target(strategy=cold) and recover_session are the one deliberate self-confirming exception: naming them is the confirmation, and they stop the session before the cut. hub(action=data, exclusive=true) isolates the rack; hub(action=discover, force=true) bypasses the live-session interlock entirely.",
+   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. action=describe | power(state[,channel,channels,confirm]) | data(state[,channel,channels,exclusive,confirm]) | cycle([channel,channels,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). dashboard serves a read-only live web page on 127.0.0.1 and returns its URL. state=on|off; channel is 1-based and defaults to the session's mapped hub channel (or pass channels=[...] for several ports at once). Removing port power cold-boots that board and un-enumerates its probe. Called directly, power/data/cycle need confirm=true while THIS session's own GDB server is live on that port. In local mode that check sees only the calling session; the shared hub daemon covers every registered session. reset_target(strategy=cold) and recover_session are the one deliberate self-confirming exception: naming them is the confirmation, and they stop the session before the cut. hub(action=data, exclusive=true) isolates the rack; hub(action=discover, force=true) bypasses the live-session interlock entirely.",
    "inputSchema": {
     "oneOf": [
      {
@@ -3763,6 +3865,13 @@
       "description": "1-based hub channel. Defaults to the session's mapped hub channel.",
       "type": "integer"
      },
+     "channels": {
+      "description": "Multiple 1-based hub channels to act on in one call (alternative to channel).",
+      "items": {
+       "type": "integer"
+      },
+      "type": "array"
+     },
      "confirm": {
       "description": "Required to cut power/data when the guard is in confirm mode or a session is live.",
       "type": "boolean"
@@ -3772,7 +3881,7 @@
       "type": "number"
      },
      "exclusive": {
-      "description": "With state=on, disconnect every other port's data line.",
+      "description": "With state=on on a single channel, disconnect every other port's data line.",
       "type": "boolean"
      },
      "force": {

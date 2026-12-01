@@ -31,7 +31,8 @@ schema with `tool_help`.
 - `run_for_duration`: natural run, optional low-rate sample, then halt/capture /
   自然运行，可选低速采样，结束后暂停并采集
 - `step(kind=over|into|out|instruction)`, `run_to_line`
-- `breakpoint(action=set|delete|list|watch)`
+- `breakpoint(action=set|delete|list|watch)`: supports `breakpoints=[...]` for batch traps and
+  `delete(all=true|breakpoint_ids=[...])` for bulk cleanup / 支持批量下发断点与一键清空断点
 
 ## State inspection (halted core) / 状态检查（内核需暂停）
 
@@ -39,7 +40,9 @@ schema with `tool_help`.
 - `read_registers(what=core|fault|cycle)`
 - `frame(action=select|source|variables)`
 - `read_memory`, guarded `write_memory`, `typed_memory(action=read|write)`
-- `load_svd`, `read_peripheral_register`, `decode_peripheral_register`
+- `load_svd`, `read_peripheral_register`, `decode_peripheral_register`: pass `registers=[...]`
+  (including `'RCC.CR'`) or `peripheral` alone to dump safe-to-read registers in one call /
+  支持传 `registers=[...]`（含 `'RCC.CR'`）或仅传 `peripheral` 整组读取（自动跳过有读副作用寄存器）
 - `disassemble`, `inspect_symbol(what=size|type|address|resolve|functions|variables)`
 
 ## Fault and crash triage / 故障与崩溃诊断
@@ -89,9 +92,9 @@ must be preserved or capture rate guaranteed.
 
 - `hub(action=describe|measure)`: read-only; also reachable through `call_read` /
   只读，也可经 `call_read` 调用
-- `hub(action=power|data|cycle)`: cut or restore a port's power or USB2 data lines; needs
-  `confirm=true` in the default guard mode, and always while a live GDB server is on that
-  channel / 断开或恢复端口电源、USB2 数据线；默认模式需 `confirm=true`，该通道有活跃 GDB 时必须
+- `hub(action=power|data|cycle)`: cut or restore one (`channel`) or several (`channels=[...]`)
+  ports' power or USB2 data lines; needs `confirm=true` in the default guard mode, and always
+  while a live GDB server is on that channel / 断开或恢复单口（`channel`）或多口（`channels=[...]`）电源与数据线；默认模式或该通道有活跃 GDB 时需 `confirm=true`
 - `hub(action=discover, apply=true)`: map probes to channels / 映射探针与通道
 - `hub(action=dashboard)`: URL of a read-only live dashboard / 只读实时看板地址
 - `recover_session(escalate=true, deep=false)`: soft retry → data toggle → power cycle /
@@ -114,7 +117,8 @@ must be preserved or capture rate guaranteed.
 
 ## Determinism and observability / 可复现性与可观测性
 
-- `run_scenario`, `batch`
+- `run_scenario`, `batch(steps=..., parallel=true|false)`, `batch_read(steps=...)` (prompt-free
+  read-only batching / 免审批弹窗的只读批量调用)
 - `get_session(view=journal|timeline|metrics)`, `clear_session_journal`
 - `export_debug_report`, `report_issue`
-- `tool_help(name=...|query=...)`, `mcp_info`, `call(tool=..., args=...)`
+- `tool_help(name=...|query=...)`, `mcp_info`, `call(tool=..., args=...)`, `call_read(tool=..., args=...)`

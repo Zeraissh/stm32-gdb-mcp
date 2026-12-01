@@ -22,16 +22,21 @@ def test_merged_tools_expose_action_specific_schemas():
     logging_start = _branch(tools["logging"], "action", "start")
     logging_stop = _branch(tools["logging"], "action", "stop")
     breakpoint_set = _branch(tools["breakpoint"], "action", "set")
+    breakpoint_watch = _branch(tools["breakpoint"], "action", "watch")
     breakpoint_list = _branch(tools["breakpoint"], "action", "list")
 
     # Per-action required args are what keep a family callable; the arguments
     # themselves are hoisted to the family's top-level properties.
     assert {"action", "channel"} <= set(logging_start["required"])
     assert set(logging_stop["required"]) == {"action", "channel"}
-    assert {"action", "location"} <= set(breakpoint_set["required"])
+    assert breakpoint_set["required"] == ["action"]
+    assert {"action", "location", "access_type"} <= set(breakpoint_watch["required"])
     assert breakpoint_list["required"] == ["action"]
     assert {"port", "baudrate", "file", "command", "args"} <= set(
         tools["logging"].inputSchema["properties"]
+    )
+    assert {"breakpoints", "breakpoint_ids", "all"} <= set(
+        tools["breakpoint"].inputSchema["properties"]
     )
 
 
@@ -54,6 +59,9 @@ def test_tool_annotations_distinguish_read_write_and_external_actions():
 
     assert tools["read_memory"].annotations.readOnlyHint is True
     assert tools["read_memory"].annotations.destructiveHint is False
+    assert tools["batch_read"].annotations.readOnlyHint is True
+    assert tools["batch_read"].annotations.destructiveHint is False
+    assert tools["batch_read"].annotations.openWorldHint is False
     assert tools["flash_firmware"].annotations.readOnlyHint is False
     assert tools["flash_firmware"].annotations.destructiveHint is True
     assert tools["report_issue"].annotations.readOnlyHint is False

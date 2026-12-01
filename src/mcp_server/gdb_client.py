@@ -601,6 +601,22 @@ class GdbClientManager:
         resp = self.execute_command(f"-break-delete {breakpoint_id}")
         return ensure_ok(resp, f"delete breakpoint {breakpoint_id}")
 
+    def delete_breakpoints(self, breakpoint_ids: list[str] | None = None):
+        """Delete several breakpoints by ID, or every breakpoint/watchpoint when ``breakpoint_ids`` is None."""
+        if breakpoint_ids is None:
+            resp = self.execute_command("-break-delete")
+            return ensure_ok(resp, "delete all breakpoints")
+        cleaned = []
+        for raw in breakpoint_ids:
+            token = str(raw).strip()
+            if not token or any(ch.isspace() for ch in token):
+                raise ValueError(f"invalid breakpoint id: {raw!r}")
+            cleaned.append(token)
+        if not cleaned:
+            raise ValueError("breakpoint_ids must not be empty")
+        resp = self.execute_command(f"-break-delete {' '.join(cleaned)}")
+        return ensure_ok(resp, f"delete breakpoints {cleaned}")
+
     def list_breakpoints_decoded(self):
         """Return breakpoints with hit counts (times each has actually been reached)."""
         return decode_breakpoints(self.execute_command("-break-list", timeout_sec=self.timeouts.get("breakpoint")))

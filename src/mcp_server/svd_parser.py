@@ -2,6 +2,10 @@ import xml.etree.ElementTree as ET
 
 
 class SVDParser:
+    # STM32 data/FIFO registers whose SVD entries often omit <readAction> even though
+    # reading them pops an RX FIFO or clears hardware status flags (RXNE, EOC, etc.).
+    _SIDE_EFFECT_REGISTERS = frozenset({"DR", "RDR", "RXDR", "FIFO", "POPR"})
+
     def __init__(self):
         self.svd_root = None
 
@@ -13,11 +17,16 @@ class SVDParser:
         return self.get_register(peripheral_name, register_name)["address_int"]
 
     def get_register(self, peripheral_name: str, register_name: str):
-        peripheral = self._find_peripheral(peripheral_name)
+        peripheral = self._resolve_derived_peripheral(self._find_peripheral(peripheral_name))
         base_addr = int(self._child_text(peripheral, "baseAddress"), 0)
         register = self._find_register(peripheral, register_name)
         resolved_register = self._resolve_derived_register(peripheral, register)
         offset = int(self._child_text(register, "addressOffset"), 0)
+        access = (
+            self._child_text(resolved_register, "access")
+            or self._child_text(peripheral, "access")
+            or ""
+        ).strip()
 
         return {
             "peripheral": peripheral_name,
@@ -25,8 +34,20 @@ class SVDParser:
             "address_int": base_addr + offset,
             "description": self._child_text(resolved_register, "description", ""),
             "size": int(self._child_text(resolved_register, "size", "32"), 0),
+            "access": access,
+            "read_side_effect": self._has_read_side_effect(register_name, resolved_register),
             "fields": self._parse_fields(resolved_register),
         }
+
+    def list_registers(self, peripheral_name: str) -> list[dict]:
+        """Return metadata for every register declared on ``peripheral_name`` in SVD order."""
+        peripheral = self._resolve_derived_peripheral(self._find_peripheral(peripheral_name))
+        names: list[str] = []
+        for reg in self._children_by_path(peripheral, ["registers", "register"]):
+            name = self._child_text(reg, "name")
+            if name:
+                names.append(name)
+        return [self.get_register(peripheral_name, name) for name in names]
 
     def interrupt_numbers(self) -> dict:
         """Return ``{interrupt_name: irq_number}`` for every ``<interrupt>`` in the SVD.
@@ -77,6 +98,16 @@ class SVDParser:
             "fields": fields,
         }
 
+    def _has_read_side_effect(self, register_name: str, register) -> bool:
+        if register_name.strip().upper() in self._SIDE_EFFECT_REGISTERS:
+            return True
+        if self._child_text(register, "readAction"):
+            return True
+        for field in self._children_by_path(register, ["fields", "field"]):
+            if self._child_text(field, "readAction"):
+                return True
+        return False
+
     def _find_peripheral(self, peripheral_name: str):
         if self.svd_root is None:
             raise RuntimeError("SVD file not loaded")
@@ -85,6 +116,13 @@ class SVDParser:
             if self._child_text(periph, "name") == peripheral_name:
                 return periph
         raise ValueError(f"Could not find peripheral {peripheral_name} in SVD")
+
+    def _resolve_derived_peripheral(self, peripheral):
+        derived_from = peripheral.attrib.get("derivedFrom")
+        if not derived_from:
+            return peripheral
+        base_peripheral = self._resolve_derived_peripheral(self._find_peripheral(derived_from))
+        return self._merge_register(base_peripheral, peripheral)
 
     def _find_register(self, peripheral, register_name: str):
         for reg in self._children_by_path(peripheral, ["registers", "register"]):
