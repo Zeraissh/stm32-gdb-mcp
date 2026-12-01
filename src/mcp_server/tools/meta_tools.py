@@ -6,7 +6,7 @@ from ..issue_reporter import DEFAULT_REPO, build_issue_body, issue_fingerprint
 from ..metrics import compute_metrics
 from ..server_metadata import mcp_version, server_info
 from ..tool_response import content_error, content_success
-from ..tool_surface import CORE_TOOLS
+from ..tool_surface import client_visible
 from .context import ToolContext
 from .registry import register
 
@@ -31,14 +31,13 @@ def mcp_info(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         # Two numbers, because in compact mode they differ and only one of them
         # answers "why can't I see my tool?". The catalog always holds the full
         # surface -- tool_help needs it to describe hidden tools -- so reporting
-        # its size as "advertised" would tell an agent 86 tools are on offer while
-        # the client is being shown 38. That is the exact kind of true-sounding
-        # wrong number this tool exists to eliminate.
+        # its size as "advertised" would tell an agent the catalog is on offer while
+        # the client is being shown the compact or design-filtered list. That is the
+        # exact kind of true-sounding wrong number this tool exists to eliminate.
         info["tools_in_catalog"] = len(catalog)
-        info["tools_advertised"] = (
-            sum(1 for name in catalog if name in CORE_TOOLS)
-            if info["compact_mode"] else len(catalog)
-        )
+        # What list_tools will actually return, not the catalog size. Compact mode
+        # and the design-tool switch both hide names that tool_help can still describe.
+        info["tools_advertised"] = sum(1 for name in catalog if client_visible(name))
     return [content_success(info, suggested_next_actions=["tool_help"])]
 
 

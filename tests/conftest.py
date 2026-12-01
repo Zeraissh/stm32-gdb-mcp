@@ -23,6 +23,17 @@ os.environ.setdefault("STM32_GDB_MCP_HUB_MODE", "local")
 # ...and if one is ever spawned by mistake, it lands here, not in the user's dir.
 os.environ.setdefault("STM32_GDB_MCP_HUB_DAEMON_DIR", tempfile.mkdtemp(prefix="hub-daemon-test-"))
 
+
+@pytest.fixture(autouse=True)
+def _isolate_profile_memory_and_enable_design_tools(tmp_path, monkeypatch):
+    """Keep remembered board files out of the real temp dir.
+
+    Design tools stay listed in tests. Production leaves them unlisted until
+    STM32_GDB_MCP_DESIGN=1; a test that checks that default deletes the variable.
+    """
+    monkeypatch.setenv("STM32_GDB_MCP_STATE_DIR", str(tmp_path / "stm32-gdb-mcp-state"))
+    monkeypatch.setenv("STM32_GDB_MCP_DESIGN", "1")
+
 from mcp_server.debug_profile import deep_merge  # noqa: E402
 
 

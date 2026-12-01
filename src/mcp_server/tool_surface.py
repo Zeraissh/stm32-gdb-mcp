@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from copy import deepcopy
 
 from mcp.types import Tool, ToolAnnotations
@@ -50,6 +51,23 @@ CORE_TOOLS = {
     # The only tool that can cut target power -- the documented cure for a wedged
     # probe, and useless if compact mode hides it exactly when things go wrong.
     "hub",
+    # The debug skill's main paths. Hiding these taught agents to call the name
+    # from the skill, fail, and only then discover `call`.
+    "step", "expressions", "inspect_project", "inspect_symbol",
+    "detect_rtos", "read_freertos", "snapshot", "frame",
+    "sample_pc", "setup_swo",
+}
+
+
+# Spec-to-silicon tools (netlist, clock/timer solvers, framework render, acceptance).
+# A debug session does not need them in the tool list. They stay callable through
+# `call` either way; listing them requires STM32_GDB_MCP_DESIGN=1.
+DESIGN_TOOLS = {
+    "import_netlist", "describe_board", "validate_board", "load_device_pack",
+    "load_acceptance", "run_acceptance", "describe_acceptance",
+    "start_acceptance_loop", "run_acceptance_iteration", "acceptance_loop_status",
+    "import_spec", "design_framework", "describe_framework", "render_framework",
+    "synthesize_acceptance", "solve_clock_tree", "solve_timer", "run_pipeline",
 }
 
 
@@ -98,8 +116,9 @@ MERGED = {
         "set merges at the TOP LEVEL ONLY: omitted fields keep their value, but a nested block you pass "
         "REPLACES the stored one whole — hub={map:{3:{label:TC}}} drops the rest of hub, including what "
         "hub(action=discover) wrote. merge=true deep-merges nested blocks instead; leave it off to DROP a "
-        "stale entry, since replace is the only way to remove one. Returns the full resulting profile, "
-        "which is in-memory only: empty again after the MCP server restarts."),
+        "stale entry, since replace is the only way to remove one. Returns the full resulting profile. "
+        "A server restart reloads the last YAML this session loaded "
+        "(debug_config action=load), not unsaved set() edits."),
     "read_registers": ("what",
         {"core": "read_core_registers", "fault": "read_fault_registers", "cycle": "read_cycle_counter"},
         "Read CPU register groups.",
@@ -146,7 +165,13 @@ MERGED = {
         "discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). "
         "dashboard serves a read-only live web page on 127.0.0.1 and returns its URL. "
         "state=on|off; channel is 1-based and defaults to the session's mapped hub channel. "
-        "Removing port power cold-boots that board and un-enumerates its probe."),
+        "Removing port power cold-boots that board and un-enumerates its probe. "
+        "Called directly, power/data/cycle need confirm=true while THIS session's own GDB server is live "
+        "on that port. In local mode that check sees only the calling session; the shared hub daemon "
+        "covers every registered session. reset_target(strategy=cold) and recover_session are the one deliberate "
+        "self-confirming exception: naming them is the confirmation, and they stop the session before the cut. "
+        "hub(action=data, exclusive=true) isolates the rack; hub(action=discover, force=true) bypasses the "
+        "live-session interlock entirely."),
 }
 
 MERGED_AWAY = {old for _, mapping, *_ in MERGED.values() for old in mapping.values()}
@@ -197,6 +222,24 @@ OPEN_WORLD_TOOLS = {"report_issue", "build_firmware"}
 # mode hides ~78 tools, roughly a third of them read-only; reaching those through
 # call meant a prompt they would never have triggered as direct tools.
 READ_ONLY_DISPATCH_EXCLUDED = {"call", "call_read", "batch", "run_scenario"}
+
+
+def design_mode_enabled() -> bool:
+    return bool(os.environ.get("STM32_GDB_MCP_DESIGN"))
+
+
+def client_visible(name: str) -> bool:
+    """True when ``list_tools`` should advertise ``name`` to this client.
+
+    Compact mode keeps the debug loop. Design mode is a separate switch: the
+    netlist/clock/acceptance tools stay out of a debug client's list until
+    ``STM32_GDB_MCP_DESIGN`` is set. ``call`` can still run a hidden name.
+    """
+    if name in DESIGN_TOOLS and not design_mode_enabled():
+        return False
+    if os.environ.get("STM32_GDB_MCP_COMPACT") and name not in CORE_TOOLS:
+        return False
+    return True
 
 
 def read_only_tool_names() -> set[str]:

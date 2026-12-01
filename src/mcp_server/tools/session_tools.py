@@ -108,12 +108,12 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     server_type = arguments.get("server_type") or profile.get("server_type")
     if not server_type:
         # "the profile does not define it" reads as "you set the wrong field" when
-        # the truth is usually "there is no profile": it is in-memory only, so a
-        # restarted MCP server starts empty. Saying which one it is saves a
-        # teardown-and-retry cycle (issue #39).
+        # the truth is usually "there is no profile". A restart reloads only the
+        # last YAML this session loaded; unsaved set() edits are gone (issue #39).
         detail = (
-            "the active debug profile is EMPTY — it lives in memory only and is lost when the "
-            "MCP server process restarts, so re-apply it"
+            "the active debug profile is EMPTY — when this MCP server restarts it reloads only "
+            "the last YAML successfully loaded into this session, so re-apply it with "
+            "debug_config(action=load) or debug_profile(action=set)"
             if not profile else
             f"the active debug profile does not define it (it holds: {sorted(profile)})"
         )

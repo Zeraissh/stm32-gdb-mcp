@@ -271,12 +271,13 @@ Three things about this that are easy to get wrong: /
 - **The debug profile is per-session.** Loading the config into one session does not make
   the map visible to another; the hub call then fails with
   `hub_unavailable: hub channel unmapped`. Load it into **each** session:
-  `debug_config(action=load, path="bench_hub.yaml", session="TC")`. The profile is also
-  in-memory only, so this is re-run after every server restart. /
+  `debug_config(action=load, path="bench_hub.yaml", session="TC")`. A restart reloads
+  the last YAML successfully loaded into that same session. Values set only with
+  `debug_profile(action=set)` are not kept. /
   **调试 profile 是按会话隔离的。** 在一个会话里加载配置，另一个会话看不到该映射，此时 hub
   调用会以 `hub_unavailable: hub channel unmapped` 失败。需要给**每个**会话都加载一次：
-  `debug_config(action=load, path="bench_hub.yaml", session="TC")`。profile 还是纯内存的，
-  因此服务器每次重启后都要重新加载。
+  `debug_config(action=load, path="bench_hub.yaml", session="TC")`。重启后会重新加载该会话
+  上次成功加载的 YAML；只通过 `debug_profile(action=set)` 写入的值不会保留。
 - **`set` replaces a nested block; it does not merge into it.** `debug_profile(action=set,
   hub={...})` keeps every OTHER profile field, but the `hub` block you pass replaces the
   stored one whole — so writing `hub={map: {3: {label: TC}}}` after

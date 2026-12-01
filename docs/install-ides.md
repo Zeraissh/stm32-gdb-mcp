@@ -138,9 +138,12 @@ env = { STM32_GDB_MCP_COMPACT = "1" }
 Use the absolute executable path because GUI applications often do not inherit the terminal
 `PATH`. The installer resolves it automatically. Compact mode limits the visible surface;
 every hidden tool remains callable through `call` and discoverable through `tool_help`.
+Set `STM32_GDB_MCP_DESIGN=1` as well when the client should list the netlist, clock,
+framework, and acceptance tools.
 
 请使用可执行文件绝对路径，因为 GUI 应用通常不会继承终端的 `PATH`；安装器会自动解析该路径。
 compact 模式只限制可见工具，隐藏工具仍可由 `call` 调用，并可由 `tool_help` 查询。
+网表、时钟树、框架生成和验收工具需要额外设置 `STM32_GDB_MCP_DESIGN=1` 才会出现在列表中。
 
 ## One-round-trip profile bring-up / 单轮往返配置启动
 

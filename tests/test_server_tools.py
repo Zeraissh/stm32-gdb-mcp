@@ -93,18 +93,17 @@ def test_compact_tool_help_describes_hidden_tools(monkeypatch):
     names = {tool.name for tool in asyncio.run(handle_list_tools())}
 
     assert "tool_help" in names
-    assert "read_freertos" not in names
+    assert "disassemble" not in names
 
-    payload = _payload(asyncio.run(handle_call_tool("tool_help", {"name": "read_freertos"})))
+    payload = _payload(asyncio.run(handle_call_tool("tool_help", {"name": "disassemble"})))
 
     assert payload["ok"] is True
     assert payload["data"]["count"] == 1
-    assert payload["data"]["tools"][0]["name"] == "read_freertos"
-    assert "what" in payload["data"]["tools"][0]["inputSchema"]["properties"]
+    assert payload["data"]["tools"][0]["name"] == "disassemble"
 
-    matches = _payload(asyncio.run(handle_call_tool("tool_help", {"query": "FreeRTOS"})))
+    matches = _payload(asyncio.run(handle_call_tool("tool_help", {"query": "disassemble"})))
     assert matches["data"]["count"] >= 1
-    assert "read_freertos" in {tool["name"] for tool in matches["data"]["tools"]}
+    assert "disassemble" in {tool["name"] for tool in matches["data"]["tools"]}
 
 
 def test_call_tool_returns_native_structured_content_and_error_signal():
@@ -1059,8 +1058,11 @@ def test_compact_mode_exposes_small_core_with_call(monkeypatch):
     names = {t.name for t in asyncio.run(handle_list_tools())}
     assert "start_debug_session" in names and "call" in names and "batch" in names
     assert "call_read" in names                # the prompt-free path to hidden read-only tools
-    assert len(names) < 40                     # small enough to never be truncated
-    assert "read_freertos" not in names        # reachable via call, not listed in compact
+    assert len(names) < 64                     # still under typical client tool-count caps
+    for listed in ("read_freertos", "step", "expressions", "snapshot", "frame",
+                   "sample_pc", "setup_swo", "inspect_symbol"):
+        assert listed in names
+    assert "run_pipeline" not in names         # design tools stay behind call / DESIGN=1
     # Full mode exposes the complete consolidated surface without a brittle fixed count.
     monkeypatch.delenv("STM32_GDB_MCP_COMPACT")
     full_names = {tool.name for tool in asyncio.run(handle_list_tools())}
@@ -1113,7 +1115,10 @@ def test_call_read_reaches_read_only_tools_hidden_by_compact_mode(monkeypatch):
     hidden_read_only = read_only_tool_names() - advertised
 
     # These are exactly the calls that used to cost a permission prompt.
-    assert {"read_core_registers", "read_freertos", "diagnose_fault"} <= hidden_read_only
+    # read_freertos is on the compact surface now; the underlying read-only
+    # tools that compact still hides must stay reachable through call_read.
+    assert {"read_core_registers", "diagnose_fault"} <= hidden_read_only
+    assert "read_freertos" in advertised
 
 
 def test_batch_runs_steps_in_one_call_returning_full_results():
@@ -4015,29 +4020,30 @@ def test_load_symbols_no_profile_elf_is_still_an_error(monkeypatch):
 
 
 # FIX 5 (hub interlock wording)
-def test_workflow_instructions_do_not_overstate_the_hub_interlock():
-    # The interlock is real, but reset_target(strategy="cold") and recover_session's
-    # ladder confirm on their own behalf (execution_tools.py, hub_recovery.py).
-    # Instructions that promise an absolute the code does not keep cost trust in
-    # every other safety claim here, and agents read these at runtime.
-    # Both of the substrings this used to assert -- "confirm=true" and
-    # 'reset_target(strategy="cold")' -- were ALREADY present in the pre-fix text
-    # (verified against 4c43709~1), so it passed whether or not the overstatement
-    # had been corrected. It now pins the two things the correction actually added.
+def test_workflow_instructions_keep_the_debug_loop_short():
     from mcp_server.server import server
 
     instructions = server.instructions
 
-    # 1. The interlock is scoped to the CALLING session. _live_session
-    #    (hub_tools.py) checks only that one, so an unqualified "whenever a GDB
-    #    server is live on that port" is the overstatement this guards against.
-    assert "THIS session's own GDB server is live" in instructions
-    assert "only the calling session" in instructions
+    assert "self_check" in instructions
+    assert "HALTED" in instructions
+    assert "recover_session" in instructions
+    assert "STM32_GDB_MCP_DESIGN" in instructions
+    # Hub confirm rules live on the hub tool, which compact mode still shows.
+    assert "hub tool description" in instructions
 
-    # 2. The self-confirming exception is named, and so is the one path that is
-    #    genuinely unguarded.
-    assert "one deliberate" in instructions
-    assert "exclusive=true" in instructions
+
+def test_hub_tool_states_the_interlock_without_overstating_it():
+    # The interlock is real, but reset_target(strategy="cold") and recover_session's
+    # ladder confirm on their own behalf. The phrases below are the correction:
+    # the check is the calling session in local mode, and one path is unguarded.
+    tools = {tool.name: tool for tool in asyncio.run(handle_list_tools())}
+    description = tools["hub"].description
+
+    assert "THIS session's own GDB server is live" in description
+    assert "only the calling session" in description
+    assert "one deliberate" in description
+    assert "exclusive=true" in description
 
 
 # FIX 1 (mcp_info)

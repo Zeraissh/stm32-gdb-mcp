@@ -60,11 +60,19 @@ Old standalone names remain callable through `call`; errors also point to the me
 ## Compact mode and discovery / Compact 模式与工具发现
 
 Set `STM32_GDB_MCP_COMPACT=1` in the MCP server environment. Compact mode exposes the
-workflow core while every other tool stays reachable through `call` and discoverable with
-`tool_help`. Remove the variable to expose the full catalog, then restart the MCP client.
+debug loop, including step, expressions, RTOS, stack frames, and SWO/PC sampling. Every
+other debug tool stays reachable through `call` and discoverable with `tool_help`. Remove
+the variable to expose the rest of the debug catalog. Netlist, clock, framework, and
+acceptance tools stay unlisted until `STM32_GDB_MCP_DESIGN=1`; `call` can still run them.
+Restart the MCP client after changing either variable. If discovery fails before any tool
+is listed, read `stm32-gdb-mcp/startup.log` in the system temp directory.
 
-在 MCP 服务器环境中设置 `STM32_GDB_MCP_COMPACT=1`。compact 模式只展示核心工作流工具，
-其余工具仍可通过 `call` 调用、通过 `tool_help` 查询。删除该变量即可展示完整目录，修改后需重启客户端。
+在 MCP 服务器环境中设置 `STM32_GDB_MCP_COMPACT=1`。compact 模式展示调试闭环所需的核心工具
+（含单步、表达式、RTOS、栈帧，以及 SWO/PC 采样），其余调试工具仍可通过 `call` 调用、通过
+`tool_help` 查询。删除 `STM32_GDB_MCP_COMPACT` 会展示调试工具的完整目录。网表、时钟树、
+框架生成和验收工具仍需 `STM32_GDB_MCP_DESIGN=1` 才会出现在列表中；不设置时 `call` 仍可调用。
+修改环境变量后需重启客户端。若工具列表还没出来就发现失败，请读系统临时目录中的
+`stm32-gdb-mcp/startup.log`。
 
 ```json
 "stm32-gdb-mcp": {

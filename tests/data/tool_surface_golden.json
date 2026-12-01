@@ -22,21 +22,31 @@
   "capture_state",
   "flash_and_run",
   "run_for_duration",
+  "step",
   "read_variable",
   "read_memory",
   "write_memory",
   "read_call_stack",
   "analyze_stack",
   "reconstruct_fault_context",
+  "inspect_project",
+  "detect_rtos",
+  "read_freertos",
   "read_peripheral_register",
   "get_session",
   "list_sessions",
   "close_session",
   "report_issue",
   "run_scenario",
+  "setup_swo",
+  "sample_pc",
   "logging",
   "breakpoint",
+  "expressions",
   "debug_profile",
+  "inspect_symbol",
+  "snapshot",
+  "frame",
   "hub"
  ],
  "tools": [
@@ -2909,7 +2919,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Active debug profile (mcu/elf/svd/probe). action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,notes,merge]). set merges at the TOP LEVEL ONLY: omitted fields keep their value, but a nested block you pass REPLACES the stored one whole \u2014 hub={map:{3:{label:TC}}} drops the rest of hub, including what hub(action=discover) wrote. merge=true deep-merges nested blocks instead; leave it off to DROP a stale entry, since replace is the only way to remove one. Returns the full resulting profile, which is in-memory only: empty again after the MCP server restarts.",
+   "description": "Active debug profile (mcu/elf/svd/probe). action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,notes,merge]). set merges at the TOP LEVEL ONLY: omitted fields keep their value, but a nested block you pass REPLACES the stored one whole \u2014 hub={map:{3:{label:TC}}} drops the rest of hub, including what hub(action=discover) wrote. merge=true deep-merges nested blocks instead; leave it off to DROP a stale entry, since replace is the only way to remove one. Returns the full resulting profile. A server restart reloads the last YAML this session loaded (debug_config action=load), not unsaved set() edits.",
    "inputSchema": {
     "oneOf": [
      {
@@ -3632,7 +3642,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. action=describe | power(state[,channel,confirm]) | data(state[,channel,exclusive,confirm]) | cycle([channel,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). dashboard serves a read-only live web page on 127.0.0.1 and returns its URL. state=on|off; channel is 1-based and defaults to the session's mapped hub channel. Removing port power cold-boots that board and un-enumerates its probe.",
+   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. action=describe | power(state[,channel,confirm]) | data(state[,channel,exclusive,confirm]) | cycle([channel,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). dashboard serves a read-only live web page on 127.0.0.1 and returns its URL. state=on|off; channel is 1-based and defaults to the session's mapped hub channel. Removing port power cold-boots that board and un-enumerates its probe. Called directly, power/data/cycle need confirm=true while THIS session's own GDB server is live on that port. In local mode that check sees only the calling session; the shared hub daemon covers every registered session. reset_target(strategy=cold) and recover_session are the one deliberate self-confirming exception: naming them is the confirmation, and they stop the session before the cut. hub(action=data, exclusive=true) isolates the rack; hub(action=discover, force=true) bypasses the live-session interlock entirely.",
    "inputSchema": {
     "oneOf": [
      {
