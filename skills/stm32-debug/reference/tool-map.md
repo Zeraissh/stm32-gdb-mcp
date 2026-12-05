@@ -62,6 +62,11 @@ schema with `tool_help`.
 ## Logging and tracing / 日志与追踪
 
 - `logging(action=start|stop|get|clear, channel=rtt|swo|uart)`
+- `serial(action=ports|open|close|exchange|send|read)`: interactive UART / RS-485 / BLE-UART
+  (e.g. CH9141 + CP210x) frame exchange and multi-port binary+text monitoring (`tx_text`/`tx_hex`,
+  `append=crlf|modbus_rtu|sum8|xor8`, `rx_mode=idle_gap|length|until`); `ports` and
+  non-clearing `read` are reachable through `call_read` / `batch_read` /
+  交互式串口、RS-485 与蓝牙透传帧收发/多口监测；`ports` 与不清空缓存的 `read` 可经 `call_read`/`batch_read` 免审批调用
 - `setup_swo(hclk_hz, swo_hz)` configures TPIU+ITM from the debugger; then
   `logging(action=start, channel="swo", file=<output>)` tails OpenOCD's ITM decode.
   The SWO pin must be wired. /

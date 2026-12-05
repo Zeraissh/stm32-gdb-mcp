@@ -22,6 +22,7 @@ expect does not exist at all, call mcp_info before guessing which build is servi
 
 Families take a discriminator. breakpoint(action=set|delete|list|watch),
 logging(action=start|stop|get|clear, channel=rtt|swo|uart),
+serial(action=ports|open|close|exchange|send|read),
 expressions(action=assert|capture|compare), debug_profile(action=get|set),
 debug_config(action=load|save|validate), read_registers(what=core|fault|cycle),
 inspect_symbol(what=size|type|address|resolve|functions|variables),

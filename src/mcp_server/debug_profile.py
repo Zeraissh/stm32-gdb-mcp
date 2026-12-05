@@ -11,6 +11,7 @@ class DebugProfileStore:
         "project_root",
         "rtt",
         "uart",
+        "serial_ports",
         "swo",
         "reset",
         "hil",

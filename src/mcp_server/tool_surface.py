@@ -41,7 +41,7 @@ CORE_TOOLS = {
     "debug_until", "capture_state",
     "read_memory", "write_memory", "read_variable", "read_call_stack",
     "reconstruct_fault_context", "analyze_stack",
-    "logging", "read_peripheral_register",
+    "logging", "serial", "read_peripheral_register",
     "batch", "batch_read", "call", "call_read", "run_scenario", "get_session", "report_issue",
     "list_sessions", "close_session", "tool_help",
     # Compact mode hides most of the surface, which is itself the leading
@@ -86,6 +86,18 @@ MERGED = {
         "action=start(channel[,port,baudrate,command,args,file,timeout]) | stop(channel) | "
         "get(channel[,limit,since_index,clear]) | clear(channel). channel=rtt|swo|uart; "
         "uart takes port/baudrate, rtt/swo take command/args or file."),
+    "serial": ("action",
+        {"ports": "list_serial_ports", "open": "open_serial_port", "close": "close_serial_port",
+         "exchange": "serial_exchange", "send": "serial_send", "read": "serial_read"},
+        "Interactive serial / RS-485 / BLE-UART (e.g. CH9141+CP210x) frame exchange and monitoring.",
+        "action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | "
+        "close([name,all]) | "
+        "exchange([name,port,baudrate,framing,idle_gap_ms,dtr,rts,tx_text,tx_hex,append,"
+        "rx_mode,timeout_ms,expected_len,until,expect,expect_hex,flush_rx]) | "
+        "send([name,tx_text,tx_hex,append]) | "
+        "read([name,limit,since_index,clear,wait_ms]). "
+        "append=none|crlf|lf|cr|modbus_rtu|sum8|xor8; rx_mode=idle_gap|length|until; "
+        "framing='8N1'|'8E1'|'8N2'; name lets one session monitor multiple COM ports concurrently."),
     "breakpoint": ("action",
         {"set": "set_breakpoint", "delete": "delete_breakpoint", "list": "list_breakpoints", "watch": "set_watchpoint"},
         "Breakpoint / watchpoint management.",
@@ -203,7 +215,7 @@ READ_ONLY_TOOLS = {
 READ_ONLY_EXTRAS = {
     "get_debug_profile", "get_timeouts", "get_write_audit_log", "list_breakpoints",
     "get_gdb_events", "get_gdb_server_logs", "read_typed_memory", "describe_hub",
-    "measure_hub_channel",
+    "measure_hub_channel", "list_serial_ports", "serial_read",
     # A pure function of the caller's own dict -- no session, no file, no hardware
     # (tools/config_tools.py:115). It was the starkest case of the name-only gate
     # refusing something that has nothing to write to.
@@ -268,6 +280,8 @@ READ_ONLY_ARG_GUARDS = {
     # Same DWT enable, but here the default is on: the tool description tells
     # callers to leave enable=true, so only an explicit false is read-only.
     "sample_pc": lambda args: args.get("enable") is False,
+    # serial_read is pure inspection unless clear=true drops buffered frames.
+    "serial_read": lambda args: not args.get("clear"),
 }
 
 
@@ -309,6 +323,11 @@ def read_only_arg_hint(name: object, args: object = None) -> str | None:
     argdict = args if isinstance(args, dict) else {}
     if _args_are_read_only(name, argdict):
         return None
+    if name == "serial_read":
+        return (
+            "'serial_read' clears the frame buffer when clear=true; omit clear (or pass clear=false) "
+            "to keep it prompt-free, or use call(tool='serial', args={'action': 'read', 'clear': true})."
+        )
     return (f"'{name}' writes DEMCR (and halts a running core to do it) unless "
             f"enable=false; call it with enable=false to keep it prompt-free, or use "
             f"call(tool='{name}', ...) to enable the DWT.")

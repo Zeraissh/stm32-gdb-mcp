@@ -25,6 +25,7 @@ def load_all() -> None:
         peripheral_tools,
         pipeline_tools,
         rtos_tools,
+        serial_tools,
         session_tools,
     )
 

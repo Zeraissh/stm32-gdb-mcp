@@ -269,6 +269,26 @@ Most dead peripherals reduce to clock, pin mux, or control-register configuratio
 
 See / 参见：`scenarios/peripheral_check.json`。
 
+## Serial, RS-485, and wireless modules (CH9141 + CP210x) / 串口、RS-485 与无线模块联调
+
+Use the built-in `serial` tool instead of writing one-off `pyserial` scripts:
+不要反复手写一次性 `pyserial` 脚本，直接使用内置 `serial` 工具族：
+
+1. **Discover ports / 识别端口**：`serial(action=ports)` (prompt-free via `call_read`) lists
+   VID/PID/description so you can tell CP210x, CH340, FTDI, and ST-Link VCP apart.
+2. **AT commands / AT 指令**：`serial(action=exchange, tx_text="AT+VER", append="crlf",
+   rx_mode="until", until="OK", expect="OK")`. See `scenarios/uart_at_check.json`.
+3. **Binary & RS-485 frames / 二进制定长与帧间隔协议**：pass `tx_hex`, `framing="8E1"|"8N1"`,
+   `append="modbus_rtu"|"sum8"|"xor8"`, and `rx_mode="idle_gap"|"length"`. Combine with
+   GDB breakpoints (`continue_execution` → `serial.exchange` → `wait_for_stop` →
+   `decode_peripheral_register`) to verify both the wire and the MCU RX path. See
+   `scenarios/binary_frame_check.json`.
+4. **Wireless passthrough monitoring / 蓝牙透传持续监测**：`serial(action=open, name="ble",
+   idle_gap_ms=20, dtr=false)` captures timestamped TX/RX binary+text frames without
+   requiring newlines; read them prompt-free via `serial(action=read, name="ble")`. Open
+   multiple named channels (`name="ble"`, `name="mcu"`) for dual-port comparison, or store
+   defaults under `serial_ports` in `board.yaml`. See `scenarios/wireless_monitor.json`.
+
 ## Heap exhaustion or leak / 堆耗尽或泄漏
 
 1. For FreeRTOS, run `read_freertos(what="heap")`; near-zero minimum-ever-free bytes

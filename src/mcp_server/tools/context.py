@@ -34,6 +34,7 @@ class ToolContext:
     swo_log_reader: Any
     swo_file_reader: Any
     uart_log_reader: Any
+    serial_manager: Any
     last_session: dict
     board: dict
     acceptance: dict

@@ -1,0 +1,36 @@
+{
+  "name": "uart_at_check",
+  "description": "Verify AT command communication with a BLE/Wi-Fi/LoRa/4G module (e.g. CH9141 + CP210x). Replace PORT and BAUDRATE, or configure serial_ports.ble in board.yaml.",
+  "steps": [
+    {"tool": "serial", "args": {"action": "ports"}},
+    {
+      "tool": "serial",
+      "args": {
+        "action": "exchange",
+        "name": "ble",
+        "port": "PORT",
+        "baudrate": 115200,
+        "tx_text": "AT",
+        "append": "crlf",
+        "rx_mode": "until",
+        "until": "OK",
+        "expect": "OK",
+        "timeout_ms": 1000
+      }
+    },
+    {
+      "tool": "serial",
+      "args": {
+        "action": "exchange",
+        "name": "ble",
+        "port": "PORT",
+        "baudrate": 115200,
+        "tx_text": "AT+VER",
+        "append": "crlf",
+        "rx_mode": "idle_gap",
+        "idle_gap_ms": 40,
+        "timeout_ms": 1000
+      }
+    }
+  ]
+}

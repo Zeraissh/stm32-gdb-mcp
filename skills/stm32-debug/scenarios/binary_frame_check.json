@@ -1,0 +1,27 @@
+{
+  "name": "binary_frame_check",
+  "description": "Joint GDB + RS-485/binary-frame check. Arms a breakpoint on the STM32 RX handler, resumes the MCU, injects a binary/Modbus RTU frame over serial, and verifies either the firmware hit or USART error flags.",
+  "steps": [
+    {"tool": "self_check", "args": {}},
+    {"tool": "breakpoint", "args": {"action": "set", "location": "USART2_IRQHandler", "temporary": true}},
+    {"tool": "continue_execution", "args": {}},
+    {
+      "tool": "serial",
+      "args": {
+        "action": "exchange",
+        "name": "rs485",
+        "port": "PORT",
+        "baudrate": 9600,
+        "framing": "8N1",
+        "tx_hex": "01 03 00 00 00 02",
+        "append": "modbus_rtu",
+        "rx_mode": "idle_gap",
+        "idle_gap_ms": 30,
+        "timeout_ms": 1000
+      }
+    },
+    {"tool": "wait_for_stop", "args": {"timeout_sec": 3}},
+    {"tool": "capture_state", "args": {}},
+    {"tool": "decode_peripheral_register", "args": {"peripheral": "USART2"}}
+  ]
+}
