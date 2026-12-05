@@ -2,6 +2,49 @@
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-04
+
+### Serial / RS-485 / Wireless (BLE-UART) communication / 串口、RS-485 与无线模块联调 (#84)
+
+- Added the `serial` tool family (`action=ports|open|close|exchange|send|read`, visible in
+  both full and compact modes) backed by `pyserial` with zero new dependencies. Supports
+  USB port discovery with VID/PID/description (to distinguish CP210x, CH340, FTDI, and
+  ST-Link VCP), AT text commands (`append=crlf`, `rx_mode=until`), custom binary/RS-485
+  frames (`tx_hex`, `framing=8N1|8E1|8N2`, `append=modbus_rtu|sum8|xor8`,
+  `rx_mode=idle_gap|length`), explicit `dtr`/`rts` control, and multi-port concurrent
+  monitoring (`name="ble"`, `name="rs485"`, `name="mcu"`). `ports` and non-clearing `read`
+  are prompt-free via `call_read`/`batch_read`. /
+  新增 `serial` 工具族（`action=ports|open|close|exchange|send|read`，完整与精简模式均可见），
+  复用现有 `pyserial` 零新增依赖：支持带 VID/PID 的端口扫描（区分 CP210x/CH340/ST-Link VCP）、
+  AT 指令（`append=crlf`、`rx_mode=until`）、自定义二进制与 RS-485 帧（`tx_hex`、`8E1/8N2`、
+  `modbus_rtu/sum8/xor8`、`idle_gap/length`）、显式 `dtr`/`rts` 控制及多口并发监测。`ports` 与
+  不清空缓存的 `read` 可经 `call_read`/`batch_read` 免审批调用。
+- Added `serial_ports` to `debug_profile` / `debug_config` (while preserving probe `serial`
+  and default `uart` fallback) and three replayable scenario templates under
+  `skills/stm32-debug/scenarios/`: `uart_at_check.json`, `binary_frame_check.json`, and
+  `wireless_monitor.json`. /
+  在 `debug_profile`/`debug_config` 中新增 `serial_ports` 多口默认配置，并在
+  `skills/stm32-debug/scenarios/` 下新增 AT 握手、RS-485/二进制帧与 GDB 联动、无线透传监测
+  3 个可复用场景模板。
+
+### Batch operations & multi-board concurrency / 批量操作与多板并发 (#83)
+
+- Added `batch_read` (`readOnlyHint=True`, exposed in full and compact modes): preflights
+  every step with the per-action read-only gate before executing step 0 so read-only
+  batches skip client approval prompts. Added `parallel=true` to `batch` and `batch_read`
+  to run steps targeting distinct sessions concurrently while preserving per-session order. /
+  新增只读批量工具 `batch_read`（`readOnlyHint=True`，精简模式可见），执行前对全部步骤做
+  前置只读校验以跳过客户端审批弹窗；`batch` 与 `batch_read` 新增 `parallel=true`，跨会话并发、
+  单会话严格保序。
+- Extended `read_peripheral_register` / `decode_peripheral_register` with `registers=[...]`
+  (including cross-peripheral `PERIPH.REG` selectors), SVD `<peripheral derivedFrom="...">`
+  resolution, and side-effect-safe whole-peripheral dumps (skipping `write-only` and
+  `<readAction>`/`DR`/`RDR` registers). Extended `breakpoint` with batch `breakpoints=[...]`
+  and `delete(breakpoint_ids=[...]|all=true)`, and `hub` (`power`/`data`/`cycle`) with
+  atomic-preflight `channels=[...]`. /
+  扩展外设寄存器批量/整组安全解码（支持派生外设并自动跳过只写与有读副作用寄存器）、断点批量布防与
+  一键清空、以及 USB Hub 多通道原子预检批量操作。
+
 ### Agent-facing debug loop / 面向 agent 的调试闭环
 
 - Compact mode now lists the tools the debug skill already teaches: `step`,
