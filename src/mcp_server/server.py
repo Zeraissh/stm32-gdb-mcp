@@ -46,6 +46,7 @@ from .openocd_config import detect_probe, find_openocd_scripts, set_probe_cache_
 from .profile_memory import remembered_config as _remembered_config
 from .profile_memory import restore_enabled as _restore_enabled
 from .scenario import load_scenario, replay_scenario, step_summary
+from .serial_comm import SerialChannelManager
 from .server_metadata import SERVER_INSTRUCTIONS
 from .session_journal import SessionJournal
 from .svd_parser import SVDParser
@@ -90,6 +91,7 @@ rtt_log_reader = ProcessLogReader("rtt")
 swo_log_reader = ProcessLogReader("swo")
 swo_file_reader = FileLogReader("swo")
 uart_log_reader = SerialLogReader()
+serial_manager = SerialChannelManager()
 memory_guard = MemoryWriteGuard()
 session_journal = SessionJournal()
 _last_session: dict = {"server_type": None, "server_args": []}
@@ -107,7 +109,7 @@ _tool_catalog: dict[str, Tool] = {}
 session_manager = SessionManager()
 _SESSION_ATTRS = ("gdb_manager", "gdb_client", "svd_parser", "variable_tracker",
                   "debug_profile", "freertos_inspector", "rtt_log_reader", "swo_log_reader",
-                  "swo_file_reader", "uart_log_reader", "memory_guard", "last_session", "board",
+                  "swo_file_reader", "uart_log_reader", "serial_manager", "memory_guard", "last_session", "board",
                   "acceptance", "loop", "design", "spec")
 # Session attrs whose "default" backing global is named differently from the attribute.
 _DEFAULT_SESSION_GLOBALS = {"last_session": "_last_session", "board": "_board",
@@ -130,7 +132,7 @@ def _shutdown_all_sessions():
     for obj, method in ((gdb_client, "stop_gdb"), (gdb_manager, "stop"),
                         (variable_tracker, "stop"), (rtt_log_reader, "stop"),
                         (swo_log_reader, "stop"), (swo_file_reader, "stop"),
-                        (uart_log_reader, "stop")):
+                        (uart_log_reader, "stop"), (serial_manager, "stop")):
         try:
             getattr(obj, method)()
         except Exception:  # noqa: BLE001
@@ -282,6 +284,7 @@ def _make_context(sess) -> ToolContext:
         swo_log_reader=sess.swo_log_reader,
         swo_file_reader=sess.swo_file_reader,
         uart_log_reader=sess.uart_log_reader,
+        serial_manager=sess.serial_manager,
         last_session=sess.last_session,
         board=sess.board,
         acceptance=sess.acceptance,

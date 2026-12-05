@@ -15,6 +15,7 @@ TOP_LEVEL_FIELDS = {
     "project_root",
     "rtt",
     "uart",
+    "serial_ports",
     "swo",
     "reset",
     "hil",
@@ -87,6 +88,7 @@ def validate_debug_config(config: dict) -> dict:
 
     _validate_rtt(config.get("rtt"), errors)
     _validate_uart(config.get("uart"), errors)
+    _validate_serial_ports(config.get("serial_ports"), errors)
     _validate_swo(config.get("swo"), errors)
     _validate_reset(config.get("reset"), errors)
     _validate_hil(config.get("hil"), errors)
@@ -119,21 +121,44 @@ def _validate_rtt(rtt, errors: list[str]):
         errors.append("rtt.args must be a list of strings")
 
 
-def _validate_uart(uart, errors: list[str]):
+def _validate_uart(uart, errors: list[str], prefix: str = "uart"):
     if uart is None:
         return
     if not isinstance(uart, dict):
-        errors.append("uart must be an object")
+        errors.append(f"{prefix} must be an object")
         return
     port = uart.get("port")
     if port is not None and (not isinstance(port, str) or not port.strip()):
-        errors.append("uart.port must not be empty when provided")
+        errors.append(f"{prefix}.port must not be empty when provided")
     baudrate = uart.get("baudrate")
-    if baudrate is not None and not isinstance(baudrate, int):
-        errors.append("uart.baudrate must be an integer")
+    if baudrate is not None and (isinstance(baudrate, bool) or not isinstance(baudrate, int)):
+        errors.append(f"{prefix}.baudrate must be an integer")
     timeout = uart.get("timeout")
-    if timeout is not None and not isinstance(timeout, (int, float)):
-        errors.append("uart.timeout must be a number")
+    if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))):
+        errors.append(f"{prefix}.timeout must be a number")
+    framing = uart.get("framing")
+    if framing is not None and (not isinstance(framing, str) or not framing.strip()):
+        errors.append(f"{prefix}.framing must be a non-empty string")
+    idle_gap_ms = uart.get("idle_gap_ms")
+    if idle_gap_ms is not None and (isinstance(idle_gap_ms, bool) or not isinstance(idle_gap_ms, (int, float)) or idle_gap_ms < 0):
+        errors.append(f"{prefix}.idle_gap_ms must be a non-negative number")
+    for flag in ("dtr", "rts"):
+        val = uart.get(flag)
+        if val is not None and not isinstance(val, bool):
+            errors.append(f"{prefix}.{flag} must be a boolean")
+
+
+def _validate_serial_ports(serial_ports, errors: list[str]):
+    if serial_ports is None:
+        return
+    if not isinstance(serial_ports, dict):
+        errors.append("serial_ports must be an object keyed by channel name")
+        return
+    for name, entry in serial_ports.items():
+        if not isinstance(name, str) or not name.strip():
+            errors.append("serial_ports keys must be non-empty strings")
+            continue
+        _validate_uart(entry, errors, prefix=f"serial_ports.{name}")
 
 
 def _validate_swo(swo, errors: list[str]):

@@ -1,0 +1,21 @@
+{
+  "name": "wireless_monitor",
+  "description": "Continuous binary + text frame monitoring for BLE-to-UART passthrough modules (e.g. CH9141 + CP210x) while the STM32 runs naturally. Replace PORT or configure serial_ports.ble in board.yaml.",
+  "steps": [
+    {
+      "tool": "serial",
+      "args": {
+        "action": "open",
+        "name": "ble",
+        "port": "PORT",
+        "baudrate": 115200,
+        "framing": "8N1",
+        "idle_gap_ms": 20,
+        "dtr": false
+      }
+    },
+    {"tool": "run_for_duration", "args": {"duration_sec": 3.0}},
+    {"tool": "serial", "args": {"action": "read", "name": "ble", "limit": 50}},
+    {"tool": "serial", "args": {"action": "close", "name": "ble"}}
+  ]
+}

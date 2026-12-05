@@ -16,6 +16,7 @@ from .gdb_client import GdbClientManager
 from .gdb_manager import GdbServerManager, server_liveness
 from .log_reader import FileLogReader, ProcessLogReader, SerialLogReader
 from .memory_guard import MemoryWriteGuard
+from .serial_comm import SerialChannelManager
 from .svd_parser import SVDParser
 from .tracker import VariableTracker
 
@@ -45,8 +46,11 @@ def teardown_debug_session(session, stop_adopted: bool = False):
         (session.swo_log_reader, "stop"),
         (session.swo_file_reader, "stop"),
         (session.uart_log_reader, "stop"),
+        (getattr(session, "serial_manager", None), "stop"),
     )
     for obj, method in resources:
+        if obj is None:
+            continue
         try:
             # Only the adopted-server opt-in takes an argument. Passing it to
             # every stop() would break stand-ins whose stop() takes none.
@@ -75,6 +79,7 @@ class DebugSession:
         self.swo_log_reader = ProcessLogReader("swo")
         self.swo_file_reader = FileLogReader("swo")  # OpenOCD-internal ITM decode (no external tool)
         self.uart_log_reader = SerialLogReader()
+        self.serial_manager = SerialChannelManager()
         self.memory_guard = MemoryWriteGuard()
         self.last_session: dict[str, Any] = {"server_type": None, "server_args": []}
         self.board = {"current": None}  # imported BoardDescription (netlist -> BSP model)

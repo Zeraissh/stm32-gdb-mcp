@@ -42,6 +42,7 @@
   "setup_swo",
   "sample_pc",
   "logging",
+  "serial",
   "breakpoint",
   "expressions",
   "debug_profile",
@@ -2517,6 +2518,210 @@
     "type": "object"
    },
    "name": "logging"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "description": "Interactive serial / RS-485 / BLE-UART (e.g. CH9141+CP210x) frame exchange and monitoring. action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | close([name,all]) | exchange([name,port,baudrate,framing,idle_gap_ms,dtr,rts,tx_text,tx_hex,append,rx_mode,timeout_ms,expected_len,until,expect,expect_hex,flush_rx]) | send([name,tx_text,tx_hex,append]) | read([name,limit,since_index,clear,wait_ms]). append=none|crlf|lf|cr|modbus_rtu|sum8|xor8; rx_mode=idle_gap|length|until; framing='8N1'|'8E1'|'8N2'; name lets one session monitor multiple COM ports concurrently.",
+   "inputSchema": {
+    "oneOf": [
+     {
+      "properties": {
+       "action": {
+        "const": "ports"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "ports"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "open"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "open"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "close"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "close"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "exchange"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "exchange"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "send"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "send"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "read"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "read"
+     }
+    ],
+    "properties": {
+     "action": {
+      "description": "Which operation to perform.",
+      "enum": [
+       "ports",
+       "open",
+       "close",
+       "exchange",
+       "send",
+       "read"
+      ],
+      "type": "string"
+     },
+     "all": {
+      "description": "If true, close every open serial channel in this session.",
+      "type": "boolean"
+     },
+     "append": {
+      "description": "Optional suffix/checksum appended automatically to the TX payload (default 'none').",
+      "enum": [
+       "none",
+       "crlf",
+       "lf",
+       "cr",
+       "modbus_rtu",
+       "sum8",
+       "xor8"
+      ],
+      "type": "string"
+     },
+     "baudrate": {
+      "description": "Baudrate in bps (default 115200).",
+      "type": "integer"
+     },
+     "clear": {
+      "description": "Clear the frame buffer after reading (default false).",
+      "type": "boolean"
+     },
+     "dtr": {
+      "description": "Optional explicit DTR line level on open (useful to avoid auto-reset on CP210x/CH340 boards).",
+      "type": "boolean"
+     },
+     "expect": {
+      "description": "Optional text substring to verify in rx_text (sets data.matched).",
+      "type": "string"
+     },
+     "expect_hex": {
+      "description": "Optional hex sequence to verify in rx bytes (sets data.matched).",
+      "type": "string"
+     },
+     "expected_len": {
+      "description": "Required with rx_mode='length': byte count to read.",
+      "type": "integer"
+     },
+     "flush_rx": {
+      "description": "Flush stale RX bytes before sending (default true).",
+      "type": "boolean"
+     },
+     "framing": {
+      "description": "Serial framing such as '8N1' (default), '8E1', '8O1', or '8N2'.",
+      "type": "string"
+     },
+     "idle_gap_ms": {
+      "description": "Inter-frame silence gap in ms used to delimit binary/AT frames (default 20).",
+      "type": "number"
+     },
+     "limit": {
+      "description": "Return only the most recent N frames.",
+      "type": "integer"
+     },
+     "name": {
+      "description": "Logical channel name (default 'default'; e.g. 'ble', 'rs485', 'mcu' for multi-port monitoring).",
+      "type": "string"
+     },
+     "port": {
+      "description": "Serial port path (e.g. 'COM7', '/dev/ttyUSB0'). Defaults to debug_profile serial_ports[name] or uart.",
+      "type": "string"
+     },
+     "rts": {
+      "description": "Optional explicit RTS line level on open (useful for AT/RS-485 mode pins).",
+      "type": "boolean"
+     },
+     "rx_mode": {
+      "description": "How to detect end of RX frame: 'idle_gap' (default), fixed 'length', or text 'until'.",
+      "enum": [
+       "idle_gap",
+       "length",
+       "until"
+      ],
+      "type": "string"
+     },
+     "session": {
+      "description": "Optional debug-session name. Omit for the default target.",
+      "type": "string"
+     },
+     "since_index": {
+      "description": "Only return frames with index greater than this.",
+      "type": "integer"
+     },
+     "timeout_ms": {
+      "description": "Max milliseconds to wait for response (default 1000).",
+      "type": "integer"
+     },
+     "tx_hex": {
+      "description": "Hex byte payload to transmit (e.g. '01 03 00 00 00 02' or 'AA5501'). Alternative to tx_text.",
+      "type": "string"
+     },
+     "tx_text": {
+      "description": "UTF-8/ASCII text payload to transmit (e.g. 'AT+VER'). Alternative to tx_hex.",
+      "type": "string"
+     },
+     "until": {
+      "description": "Required with rx_mode='until': stop when this text arrives (e.g. 'OK').",
+      "type": "string"
+     },
+     "wait_ms": {
+      "description": "Optional ms to wait for at least one new frame (default 0).",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "type": "object"
+   },
+   "name": "serial"
   },
   {
    "annotations": {
