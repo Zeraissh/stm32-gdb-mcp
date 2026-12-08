@@ -145,39 +145,11 @@ def test_explicit_gdb_port_colliding_with_another_session_is_refused(monkeypatch
         server_module.session_manager.close("dap_collide")
 
 
-def test_windows_shim_teardown_kills_process_tree_when_port_stays_open(monkeypatch):
+def test_windows_stop_kills_process_tree_on_ctrl_break_timeout(monkeypatch):
     killed_pids: list[int] = []
     port_open = [True]
 
-    class ShimProcess:
-        pid = 42424
-
-        def poll(self):
-            # Shim already exited, leaving real openocd.exe child listening on the port.
-            return 0
-
-    def fake_tree_kill(pid):
-        killed_pids.append(pid)
-        port_open[0] = False
-        return True
-
-    monkeypatch.setattr(gdb_manager_module.sys, "platform", "win32")
-    monkeypatch.setattr(gdb_manager_module, "_port_accepts", lambda port, timeout=0.2: port_open[0])
-    monkeypatch.setattr(GdbServerManager, "_kill_process_tree_windows", staticmethod(fake_tree_kill))
-
-    mgr = GdbServerManager()
-    mgr.process = ShimProcess()
-    mgr.port = 3353
-    mgr.stop()
-
-    assert killed_pids == [42424]
-    assert mgr.last_stop_result["port_free"] is True
-
-
-def test_windows_stop_kills_process_tree_on_ctrl_break_timeout(monkeypatch):
-    killed_pids: list[int] = []
-
-    class HungProcess:
+    class HungShimProcess:
         pid = 51515
         killed = False
 
@@ -193,12 +165,17 @@ def test_windows_stop_kills_process_tree_on_ctrl_break_timeout(monkeypatch):
         def kill(self):
             self.killed = True
 
+    def fake_tree_kill(pid):
+        killed_pids.append(pid)
+        port_open[0] = False
+        return True
+
     monkeypatch.setattr(gdb_manager_module.sys, "platform", "win32")
     monkeypatch.setattr(gdb_manager_module.signal, "CTRL_BREAK_EVENT", 1, raising=False)
-    monkeypatch.setattr(gdb_manager_module, "_port_accepts", lambda port, timeout=0.2: False)
-    monkeypatch.setattr(GdbServerManager, "_kill_process_tree_windows", staticmethod(lambda pid: killed_pids.append(pid) or True))
+    monkeypatch.setattr(gdb_manager_module, "_port_accepts", lambda port, timeout=0.2: port_open[0])
+    monkeypatch.setattr(GdbServerManager, "_kill_process_tree_windows", staticmethod(fake_tree_kill))
 
-    proc = HungProcess()
+    proc = HungShimProcess()
     mgr = GdbServerManager()
     mgr.process = proc
     mgr.port = 3363
@@ -206,3 +183,4 @@ def test_windows_stop_kills_process_tree_on_ctrl_break_timeout(monkeypatch):
 
     assert killed_pids == [51515]
     assert proc.killed is True
+    assert mgr.last_stop_result["port_free"] is True

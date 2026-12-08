@@ -705,7 +705,6 @@ class GdbServerManager:
             return
 
         spawned_pid = getattr(self.process, "pid", None) if self.process is not None else None
-        tree_killed = False
         if self.process is not None:
             self.last_stopped_port = self.port
         if self.process and self.process.poll() is None:
@@ -718,20 +717,12 @@ class GdbServerManager:
             try:
                 self.process.wait(timeout=3)
             except subprocess.TimeoutExpired:
+                # Windows shims (e.g. Scoop) stay alive waiting on their child
+                # openocd.exe; killing only the shim PID leaves the child holding
+                # the port and probe, so kill the process tree before kill().
                 if sys.platform == "win32" and spawned_pid:
-                    tree_killed = self._kill_process_tree_windows(spawned_pid)
+                    self._kill_process_tree_windows(spawned_pid)
                 self.process.kill()
-        # Windows shim/wrapper (e.g. Scoop): killing or losing the wrapper PID can
-        # leave the real openocd.exe child alive and still holding the port (issue #77).
-        if (
-            sys.platform == "win32"
-            and spawned_pid
-            and not tree_killed
-            and self.last_stopped_port
-            and _port_accepts(self.last_stopped_port)
-        ):
-            if self._kill_process_tree_windows(spawned_pid):
-                self._wait_port_closed(self.last_stopped_port, timeout=2.0)
         self._forget_server()
         result["detail"] = "spawned server stopped" if port else "no server"
         result["port_free"] = False if self.last_stopped_port and _port_accepts(self.last_stopped_port) else True
