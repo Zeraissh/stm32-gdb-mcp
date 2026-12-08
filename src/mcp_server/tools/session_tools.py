@@ -226,6 +226,29 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         location = _usb_location_for(ctx, arguments, profile)
         if location and "adapter usb location" not in _argstr:
             args += ["-c", f"adapter usb location {location}"]
+    elif server_type == "jlink" and ctx.sess.id != "default" and getattr(ctx.sess, "gdb_port", None):
+        lower_tokens = [a.lower() for a in args if isinstance(a, str)]
+        if "-port" not in lower_tokens:
+            args += ["-port", str(ctx.sess.gdb_port)]
+        if "-swoport" not in lower_tokens:
+            args += ["-swoport", str(ctx.sess.gdb_port + 1)]
+        if "-telnetport" not in lower_tokens:
+            args += ["-telnetport", str(ctx.sess.gdb_port + 2)]
+    elif server_type == "stlink" and ctx.sess.id != "default" and getattr(ctx.sess, "gdb_port", None):
+        if not any(a in ("-p", "--port", "--port-number") for a in args if isinstance(a, str)):
+            args += ["-p", str(ctx.sess.gdb_port)]
+
+    explicit_port = _explicit_port_from_args(server_type, args)
+    if explicit_port is not None:
+        conflict = _conflicting_session_on_port(ctx, explicit_port)
+        if conflict is not None:
+            return [content_error(
+                f"Port {explicit_port} is already allocated to session '{conflict}'; "
+                f"refusing to start session '{ctx.sess.id}' on another session's GDB port. "
+                "Omit gdb_port/-port to use this session's own port, or choose a free port.",
+                code="port_in_use",
+                suggested_next_actions=["list_sessions", "close_session"],
+            )]
     # A previous session may not have fully released the probe/port yet, so the
     # restart can transiently fail with "open failed". retry_call backs off and
     # retries those, so stop -> start (and CI loops) work without a manual restart.
@@ -816,6 +839,54 @@ def _adopt_refuse_reason(arguments: dict, server_args_source: str | None,
         return "server_args inferred from the MCU and probe"
     if server_args_source == "profile":
         return "debug-profile server_args"
+    return None
+
+
+def _explicit_port_from_args(server_type: str, args: list[str]) -> int | None:
+    """Return the GDB port explicitly named in ``args``, or None if absent."""
+    stype = (server_type or "").lower()
+    if stype == "openocd":
+        for token in args or []:
+            if isinstance(token, str) and "gdb_port" in token:
+                parts = token.split()
+                if len(parts) >= 2 and parts[-1].isdigit():
+                    return int(parts[-1])
+        return None
+    if stype == "jlink":
+        for i, token in enumerate(args or []):
+            if isinstance(token, str) and token.lower() == "-port" and i + 1 < len(args):
+                try:
+                    return int(args[i + 1])
+                except (TypeError, ValueError):
+                    return None
+        return None
+    if stype == "stlink":
+        for i, token in enumerate(args or []):
+            if token in ("-p", "--port", "--port-number") and i + 1 < len(args):
+                try:
+                    return int(args[i + 1])
+                except (TypeError, ValueError):
+                    return None
+        return None
+    return None
+
+
+def _conflicting_session_on_port(ctx: ToolContext, port: int) -> str | None:
+    """Another session in this process that already owns or runs on ``port`` (issue #77 item 5)."""
+    my_id = ctx.sess.id
+    for sid, sess in list(ctx.session_manager.sessions.items()):
+        if sid == my_id:
+            continue
+        if getattr(sess, "gdb_port", None) == port:
+            return sid
+        mgr = getattr(sess, "gdb_manager", None)
+        if mgr is not None and getattr(mgr, "port", None) == port and mgr.is_alive():
+            return sid
+    if my_id != "default":
+        default_sess = ctx.default_session()
+        mgr = getattr(default_sess, "gdb_manager", None)
+        if mgr is not None and getattr(mgr, "port", None) == port and mgr.is_alive():
+            return "default"
     return None
 
 
