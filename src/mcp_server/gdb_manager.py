@@ -637,7 +637,7 @@ class GdbServerManager:
         if sys.platform != "win32" or not pid:
             return False
         try:
-            subprocess.run(
+            proc = subprocess.run(
                 ["taskkill", "/T", "/F", "/PID", str(pid)],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -645,7 +645,7 @@ class GdbServerManager:
                 timeout=5,
                 check=False,
             )
-            return True
+            return proc.returncode == 0
         except (OSError, subprocess.TimeoutExpired):
             return False
 
