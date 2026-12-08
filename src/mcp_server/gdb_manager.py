@@ -361,7 +361,7 @@ class GdbServerManager:
         elif self.server_type == "jlink":
             # JLinkGDBServerCL requires an explicit device often, assuming it's provided in args
             cmd = ["JLinkGDBServerCL"] + args
-            self.port = 2331
+            self.port = self._extract_jlink_port(args, default=2331)
         else:
             raise ValueError(f"Unknown server type: {server_type}")
 
@@ -585,6 +585,17 @@ class GdbServerManager:
                     return default
         return default
 
+    def _extract_jlink_port(self, args: list[str], default: int = 2331) -> int:
+        if not args:
+            return default
+        for i, token in enumerate(args):
+            if isinstance(token, str) and token.lower() == "-port" and i + 1 < len(args):
+                try:
+                    return int(args[i + 1])
+                except ValueError:
+                    return default
+        return default
+
     def _translate_stlink_args(self, args: list[str]) -> list[str]:
         # Translate a minimal st-util-style argument set into ST-LINK_gdbserver options.
         translated = ["-d"]
@@ -619,6 +630,24 @@ class GdbServerManager:
                 return path
 
         return None
+
+    @staticmethod
+    def _kill_process_tree_windows(pid: int | None) -> bool:
+        """Terminate a Windows process AND its descendants (e.g. Scoop shim -> openocd.exe)."""
+        if sys.platform != "win32" or not pid:
+            return False
+        try:
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+            return True
+        except (OSError, subprocess.TimeoutExpired):
+            return False
 
     def stop(self, stop_adopted: bool = False):
         """Stop the GDB server we spawned. An adopted one is left running.
@@ -675,6 +704,8 @@ class GdbServerManager:
             self.last_stop_result = result
             return
 
+        spawned_pid = getattr(self.process, "pid", None) if self.process is not None else None
+        tree_killed = False
         if self.process is not None:
             self.last_stopped_port = self.port
         if self.process and self.process.poll() is None:
@@ -687,7 +718,20 @@ class GdbServerManager:
             try:
                 self.process.wait(timeout=3)
             except subprocess.TimeoutExpired:
+                if sys.platform == "win32" and spawned_pid:
+                    tree_killed = self._kill_process_tree_windows(spawned_pid)
                 self.process.kill()
+        # Windows shim/wrapper (e.g. Scoop): killing or losing the wrapper PID can
+        # leave the real openocd.exe child alive and still holding the port (issue #77).
+        if (
+            sys.platform == "win32"
+            and spawned_pid
+            and not tree_killed
+            and self.last_stopped_port
+            and _port_accepts(self.last_stopped_port)
+        ):
+            if self._kill_process_tree_windows(spawned_pid):
+                self._wait_port_closed(self.last_stopped_port, timeout=2.0)
         self._forget_server()
         result["detail"] = "spawned server stopped" if port else "no server"
         result["port_free"] = False if self.last_stopped_port and _port_accepts(self.last_stopped_port) else True
