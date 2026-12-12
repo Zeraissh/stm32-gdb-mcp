@@ -18,7 +18,7 @@ schema with `tool_help`.
 
 ## Build, bring-up, and flash / 构建、启动与烧录
 
-- `build_firmware`: Keil UV4, CMake, make, or custom commands / 支持 Keil、CMake、make 和自定义命令
+- `build_firmware`: auto-detects host/project build systems (`kind=auto`, `remember=true`) or runs Keil UV4, CMake (build_dir/preset), make, CMSIS-Toolbox (`cbuild`), PlatformIO, Cargo, or custom commands / 支持按环境自动探测（多候选时提示用户选择并可记住配置），以及 Keil、CMake、make、cbuild、PlatformIO、Cargo 和自定义命令
 - `flash_firmware`, `flash_and_run`, `verify_flash`, `reset_target`
 - `inspect_project`, `debug_profile(action=get|set)`
 - `debug_config(action=load|save|validate)`

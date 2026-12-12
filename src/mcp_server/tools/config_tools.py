@@ -43,11 +43,18 @@ from .registry import register
                     "channel is 1-based and selects which port this session's board sits on."
                 ),
             },
+            "build": {
+                "type": "object",
+                "description": (
+                    "Default firmware build configuration reused by build_firmware(kind='auto'): "
+                    "{kind, project, build_dir, directory, preset, target, config, uv4_path, command, cwd, elf_path}."
+                ),
+            },
             "notes": {"type": "string"},
             "merge": {
                 "type": "boolean",
                 "description": (
-                    "Deep-merge nested blocks (hub, rtt, uart, swo, reset, hil) into the stored ones "
+                    "Deep-merge nested blocks (hub, build, rtt, uart, swo, reset, hil) into the stored ones "
                     "instead of replacing them -- use it to add one key, e.g. a hub.map label, without "
                     "dropping the identity hub(action=discover) wrote. Leave it off to replace, which "
                     "is the only way to remove a stale entry."

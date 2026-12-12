@@ -472,7 +472,7 @@
     "openWorldHint": true,
     "readOnlyHint": false
    },
-   "description": "Builds firmware with Keil uVision (UV4), CMake, make, or a custom command, so the AI can rebuild after a fix. Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf. Returns the exit code, success flag, and build log tail.",
+   "description": "Builds firmware with Keil uVision (UV4), CMake, make, CMSIS-Toolbox (cbuild), PlatformIO, Cargo, or a custom command, so the AI can rebuild after a fix. When kind is omitted or 'auto', reuses debug_profile.build if saved, or auto-detects the project's build system against tools installed on this host (returning build_choice_required with candidates when multiple runnable options exist). Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf.",
    "inputSchema": {
     "properties": {
      "build_dir": {
@@ -487,7 +487,7 @@
       "type": "array"
      },
      "config": {
-      "description": "cmake: build config, e.g. Debug/Release.",
+      "description": "cmake/cargo: build config, e.g. Debug/Release.",
       "type": "string"
      },
      "cwd": {
@@ -495,25 +495,41 @@
       "type": "string"
      },
      "directory": {
-      "description": "make: directory containing the Makefile.",
+      "description": "make/platformio: directory containing Makefile or platformio.ini.",
       "type": "string"
      },
      "kind": {
-      "description": "Toolchain to build with.",
+      "description": "Toolchain to build with (defaults to 'auto': uses saved profile build or auto-detects).",
       "enum": [
+       "auto",
        "keil",
        "cmake",
        "make",
+       "cbuild",
+       "platformio",
+       "cargo",
        "custom"
       ],
       "type": "string"
      },
+     "preset": {
+      "description": "cmake: build preset name from CMakePresets.json.",
+      "type": "string"
+     },
      "project": {
-      "description": "keil: path to the .uvprojx/.uvproj project.",
+      "description": "keil/cbuild: path to .uvprojx/.uvproj or .csolution.yml.",
+      "type": "string"
+     },
+     "project_root": {
+      "description": "auto: project directory to scan for build files (defaults to debug_profile.project_root).",
       "type": "string"
      },
      "rebuild": {
-      "description": "keil: rebuild all (-r) instead of incremental (-b).",
+      "description": "Clean/full rebuild (keil -r, cmake --clean-first, cbuild --rebuild).",
+      "type": "boolean"
+     },
+     "remember": {
+      "description": "When true and the build succeeds, save the resolved build settings to debug_profile.build for future auto builds.",
       "type": "boolean"
      },
      "session": {
@@ -521,7 +537,7 @@
       "type": "string"
      },
      "target": {
-      "description": "Keil/CMake/make build target.",
+      "description": "Keil/CMake/make target, cbuild context, PlatformIO env, or Cargo bin.",
       "type": "string"
      },
      "timeout_sec": {
@@ -533,9 +549,6 @@
       "type": "string"
      }
     },
-    "required": [
-     "kind"
-    ],
     "type": "object"
    },
    "name": "build_firmware"
@@ -3264,6 +3277,10 @@
      "board": {
       "type": "string"
      },
+     "build": {
+      "description": "Default firmware build configuration reused by build_firmware(kind='auto'): {kind, project, build_dir, directory, preset, target, config, uv4_path, command, cwd, elf_path}.",
+      "type": "object"
+     },
      "elf_path": {
       "type": "string"
      },
@@ -3275,7 +3292,7 @@
       "type": "string"
      },
      "merge": {
-      "description": "Deep-merge nested blocks (hub, rtt, uart, swo, reset, hil) into the stored ones instead of replacing them -- use it to add one key, e.g. a hub.map label, without dropping the identity hub(action=discover) wrote. Leave it off to replace, which is the only way to remove a stale entry.",
+      "description": "Deep-merge nested blocks (hub, build, rtt, uart, swo, reset, hil) into the stored ones instead of replacing them -- use it to add one key, e.g. a hub.map label, without dropping the identity hub(action=discover) wrote. Leave it off to replace, which is the only way to remove a stale entry.",
       "type": "boolean"
      },
      "notes": {

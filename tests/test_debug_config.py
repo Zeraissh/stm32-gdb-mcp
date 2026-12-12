@@ -170,3 +170,44 @@ def test_validate_debug_config_rejects_invalid_serial_and_swo():
     assert "serial must not be empty when provided" in result["errors"]
     assert "swo.file must be a string" in result["errors"]
     assert "swo.args must be a list of strings" in result["errors"]
+
+
+def test_validate_and_load_debug_config_build_section(tmp_path):
+    config_dir = tmp_path / "cfg"
+    config_dir.mkdir()
+    path = config_dir / "debug.yaml"
+    path.write_text(
+        "\n".join([
+            "project_root: ..",
+            "build:",
+            "  kind: cmake",
+            "  build_dir: ../build/Debug",
+            "  target: app.elf",
+            "  elf_path: ../build/Debug/app.elf",
+        ]),
+        encoding="utf-8",
+    )
+
+    loaded = load_debug_config(str(path))
+
+    assert loaded["validation"] == {"valid": True, "errors": [], "warnings": []}
+    assert loaded["config"]["build"]["build_dir"] == str((config_dir / "../build/Debug").resolve())
+    assert loaded["config"]["build"]["elf_path"] == str((config_dir / "../build/Debug/app.elf").resolve())
+
+
+def test_validate_debug_config_rejects_invalid_build_section():
+    result = validate_debug_config({
+        "build": {
+            "kind": "xcode",
+            "command": "make -j",
+            "rebuild": "yes",
+            "timeout_sec": 0,
+        }
+    })
+
+    assert result["valid"] is False
+    assert any("build.kind must be one of" in e for e in result["errors"])
+    assert "build.command must be a list of strings" in result["errors"]
+    assert "build.rebuild must be a boolean" in result["errors"]
+    assert "build.timeout_sec must be a positive number" in result["errors"]
+

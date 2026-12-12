@@ -2,6 +2,7 @@
 
 import os
 import tempfile
+import time
 
 from mcp.types import TextContent, Tool
 
@@ -24,58 +25,178 @@ def _uniform_byte(hex_contents: str | None) -> int | None:
     return int(values.pop(), 16) if len(values) == 1 else None
 
 
+_BUILD_CONFIG_KEYS = (
+    "kind",
+    "project",
+    "build_dir",
+    "directory",
+    "preset",
+    "target",
+    "config",
+    "uv4_path",
+    "command",
+    "cwd",
+)
+
+
+def _merge_build_args(base: dict, overrides: dict) -> dict:
+    merged = {k: base[k] for k in _BUILD_CONFIG_KEYS if k in base and base[k] is not None}
+    for key in _BUILD_CONFIG_KEYS:
+        if key in overrides and overrides[key] is not None:
+            merged[key] = overrides[key]
+    return merged
+
+
 @register(Tool(
     name="build_firmware",
-    description="Builds firmware with Keil uVision (UV4), CMake, make, or a custom command, "
-                "so the AI can rebuild after a fix. Keil emits a .axf (ELF/DWARF) that the "
-                "debug tools load like any .elf. Returns the exit code, success flag, and "
-                "build log tail.",
+    description="Builds firmware with Keil uVision (UV4), CMake, make, CMSIS-Toolbox (cbuild), "
+                "PlatformIO, Cargo, or a custom command, so the AI can rebuild after a fix. "
+                "When kind is omitted or 'auto', reuses debug_profile.build if saved, or "
+                "auto-detects the project's build system against tools installed on this host "
+                "(returning build_choice_required with candidates when multiple runnable options "
+                "exist). Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf.",
     inputSchema={
         "type": "object",
         "properties": {
-            "kind": {"type": "string", "enum": ["keil", "cmake", "make", "custom"], "description": "Toolchain to build with."},
-            "project": {"type": "string", "description": "keil: path to the .uvprojx/.uvproj project."},
-            "rebuild": {"type": "boolean", "description": "keil: rebuild all (-r) instead of incremental (-b)."},
+            "kind": {
+                "type": "string",
+                "enum": ["auto", "keil", "cmake", "make", "cbuild", "platformio", "cargo", "custom"],
+                "description": "Toolchain to build with (defaults to 'auto': uses saved profile build or auto-detects).",
+            },
+            "project_root": {
+                "type": "string",
+                "description": "auto: project directory to scan for build files (defaults to debug_profile.project_root).",
+            },
+            "project": {"type": "string", "description": "keil/cbuild: path to .uvprojx/.uvproj or .csolution.yml."},
+            "rebuild": {"type": "boolean", "description": "Clean/full rebuild (keil -r, cmake --clean-first, cbuild --rebuild)."},
             "uv4_path": {"type": "string", "description": "keil: path to UV4.exe (auto-detected if omitted)."},
             "build_dir": {"type": "string", "description": "cmake: the configured build directory."},
-            "directory": {"type": "string", "description": "make: directory containing the Makefile."},
-            "target": {"type": "string", "description": "Keil/CMake/make build target."},
-            "config": {"type": "string", "description": "cmake: build config, e.g. Debug/Release."},
+            "preset": {"type": "string", "description": "cmake: build preset name from CMakePresets.json."},
+            "directory": {"type": "string", "description": "make/platformio: directory containing Makefile or platformio.ini."},
+            "target": {"type": "string", "description": "Keil/CMake/make target, cbuild context, PlatformIO env, or Cargo bin."},
+            "config": {"type": "string", "description": "cmake/cargo: build config, e.g. Debug/Release."},
             "command": {"type": "array", "items": {"type": "string"}, "description": "custom: full argv to run."},
             "cwd": {"type": "string", "description": "Working directory for the build."},
-            "timeout_sec": {"type": "number", "description": "Max build seconds (default 600)."}
+            "timeout_sec": {"type": "number", "description": "Max build seconds (default 600)."},
+            "remember": {
+                "type": "boolean",
+                "description": "When true and the build succeeds, save the resolved build settings to debug_profile.build for future auto builds.",
+            },
         },
-        "required": ["kind"]
     }
 ))
 def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
-    kind = arguments["kind"]
+    profile = ctx.debug_profile.get()
+    stored_build = profile.get("build") if isinstance(profile.get("build"), dict) else {}
+    requested_kind = (arguments.get("kind") or "auto").lower()
+
+    resolution_source = "explicit"
+    if requested_kind == "auto":
+        stored_kind = (stored_build.get("kind") or "").lower()
+        if stored_kind and stored_kind != "auto":
+            resolved = _merge_build_args(stored_build, {k: v for k, v in arguments.items() if k != "kind"})
+            resolved["kind"] = stored_kind
+            resolution_source = "profile"
+        else:
+            scan_root = arguments.get("project_root") or profile.get("project_root")
+            if not scan_root:
+                return [content_error(
+                    "No build configuration is saved in debug_profile and no project_root was provided for auto-detection. "
+                    "Pass project_root, pass an explicit kind, or save a build config via debug_profile(action='set').",
+                    code="build_not_available",
+                    suggested_next_actions=["inspect_project", "debug_profile"],
+                )]
+            discovery = build_mod.discover_build_candidates(scan_root)
+            status = discovery["selection_status"]
+            if status == "ready" and discovery["recommended"]:
+                resolved = _merge_build_args(
+                    discovery["recommended"]["build_args"],
+                    {k: v for k, v in arguments.items() if k != "kind"},
+                )
+                resolution_source = "auto"
+            elif status == "ambiguous":
+                return [content_error(
+                    "Multiple runnable firmware build configurations were detected. Ask the user which one to use, "
+                    "then call build_firmware with the chosen build_args (pass remember=true to save it for future builds).",
+                    code="build_choice_required",
+                    raw_response=discovery,
+                    suggested_next_actions=["build_firmware", "debug_profile"],
+                )]
+            else:
+                return [content_error(
+                    "No runnable firmware build configuration is available on this host. "
+                    "Install the missing toolchain or call build_firmware with kind='custom' and an explicit command.",
+                    code="build_not_available",
+                    raw_response=discovery,
+                    suggested_next_actions=["inspect_project", "build_firmware"],
+                )]
+    else:
+        base = stored_build if (stored_build.get("kind") or "").lower() == requested_kind else {}
+        resolved = _merge_build_args(base, arguments)
+        resolved["kind"] = requested_kind
+
+    kind = resolved["kind"]
     log_path = None
-    uv4_path = arguments.get("uv4_path")
+    uv4_path = resolved.get("uv4_path")
     if kind == "keil":
         uv4_path = uv4_path or build_mod.find_uv4()
         log_path = os.path.join(tempfile.gettempdir(), f"uv4_build_{ctx.session_journal.run_id}.log")
+
+    rebuild = arguments.get("rebuild")
+    if rebuild is None:
+        rebuild = bool(stored_build.get("rebuild", False)) if resolution_source == "profile" else False
+
+    timeout_sec = arguments.get("timeout_sec")
+    if timeout_sec is None:
+        timeout_sec = stored_build.get("timeout_sec", 600) if resolution_source == "profile" else 600
+
     cmd = build_mod.resolve_build_command(
         kind,
-        project=arguments.get("project"),
-        build_dir=arguments.get("build_dir"),
-        directory=arguments.get("directory"),
-        target=arguments.get("target"),
-        config=arguments.get("config"),
-        rebuild=arguments.get("rebuild", False),
+        project=resolved.get("project"),
+        build_dir=resolved.get("build_dir"),
+        directory=resolved.get("directory"),
+        target=resolved.get("target"),
+        config=resolved.get("config"),
+        rebuild=rebuild,
         uv4_path=uv4_path,
         log_path=log_path,
-        command=arguments.get("command"),
+        command=resolved.get("command"),
+        preset=resolved.get("preset"),
     )
+    started_at = time.time()
     result = build_mod.run_build(
-        cmd, timeout=arguments.get("timeout_sec", 600), cwd=arguments.get("cwd"), log_path=log_path
+        cmd, timeout=timeout_sec, cwd=resolved.get("cwd"), log_path=log_path
     )
     success = build_mod.is_build_success(kind, result["returncode"])
     built_target = build_mod.parse_keil_built_target(result["output"]) if kind == "keil" else None
-    requested_target = arguments.get("target")
+    requested_target = resolved.get("target")
     target_mismatch = bool(requested_target and built_target and requested_target != built_target)
+
+    artifact_path = None
+    if success and not target_mismatch:
+        search_roots = [
+            resolved.get("build_dir"),
+            resolved.get("directory"),
+            resolved.get("project"),
+            resolved.get("cwd"),
+            arguments.get("project_root") or profile.get("project_root"),
+        ]
+        artifact_path = build_mod.find_latest_artifact(
+            [r for r in search_roots if r],
+            modified_after=started_at,
+        ) or stored_build.get("elf_path") or profile.get("elf_path")
+
+    remembered = False
+    if success and not target_mismatch and arguments.get("remember"):
+        to_store = {k: v for k, v in resolved.items() if v is not None}
+        if artifact_path and "elf_path" not in to_store:
+            to_store["elf_path"] = artifact_path
+        ctx.debug_profile.update({"build": to_store})
+        remembered = True
+
     payload = {
         "kind": kind,
+        "resolution_source": resolution_source,
         "command": cmd,
         "returncode": result["returncode"],
         "success": success,
@@ -84,6 +205,11 @@ def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         "built_target": built_target,
         "target_mismatch": target_mismatch,
     }
+    if artifact_path:
+        payload["artifact_path"] = artifact_path
+    if remembered:
+        payload["remembered"] = True
+
     if not success:
         return [content_error(
             f"Build failed (exit {result['returncode']})",

@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from .build import discover_build_candidates
+
 IGNORED_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", "node_modules"}
 FILE_KINDS = {
     ".elf": "elf",
@@ -30,6 +32,12 @@ def inspect_project(project_root: str | None = None, profile: dict | None = None
     for ioc_path in files["ioc"]:
         metadata.update(_parse_ioc(Path(ioc_path)))
 
+    build_info = None
+    if root or profile.get("build"):
+        build_info = discover_build_candidates(str(root) if root else None)
+        if profile.get("build"):
+            build_info["configured"] = profile["build"]
+
     result = {
         "project_root": str(root) if root else None,
         "mcu": profile.get("mcu") or metadata.get("mcu"),
@@ -37,6 +45,7 @@ def inspect_project(project_root: str | None = None, profile: dict | None = None
         "toolchain": metadata.get("toolchain"),
         "package": metadata.get("package"),
         "files": {kind: sorted(paths) for kind, paths in files.items()},
+        "build": build_info,
     }
     return {key: value for key, value in result.items() if value is not None}
 

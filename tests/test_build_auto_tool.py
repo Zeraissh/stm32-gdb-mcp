@@ -1,0 +1,119 @@
+"""End-to-end tests for build_firmware auto-detection, user choice, and profile memory."""
+
+import asyncio
+import json
+
+from mcp_server import build as build_mod
+from mcp_server import server
+
+
+def _call_tool(name: str, arguments: dict) -> dict:
+    result = asyncio.run(server.handle_call_tool(name, arguments))
+    return json.loads(result[0].text)
+
+
+def test_build_firmware_auto_single_candidate_and_remember(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CMakeCache.txt").write_text("CMAKE_PROJECT_NAME:STATIC=app\n", encoding="utf-8")
+    elf = build_dir / "app.elf"
+    elf.write_bytes(b"\x7fELF")
+
+    # Reset profile cleanly
+    monkeypatch.setattr(server, "debug_profile", server.DebugProfileStore())
+    monkeypatch.setattr(
+        build_mod,
+        "detect_build_tools",
+        lambda **_: {
+            "cmake": {"available": True, "path": "/usr/bin/cmake"},
+            "arm_none_eabi_gcc": {"available": True, "path": "/usr/bin/arm-none-eabi-gcc"},
+            "uv4": {"available": False, "path": None},
+            "make": {"available": False, "path": None},
+            "ninja": {"available": False, "path": None},
+            "cbuild": {"available": False, "path": None},
+            "pio": {"available": False, "path": None},
+            "cargo": {"available": False, "path": None},
+        },
+    )
+    executed = []
+
+    def fake_run_build(argv, timeout=600, cwd=None, log_path=None):
+        executed.append((argv, cwd))
+        return {"returncode": 0, "output": "Built target app.elf\n"}
+
+    monkeypatch.setattr(build_mod, "run_build", fake_run_build)
+
+    # First call: auto-detects the single CMake candidate and remembers it
+    resp1 = _call_tool("build_firmware", {"project_root": str(tmp_path), "remember": True})
+    assert resp1["ok"] is True
+    assert resp1["data"]["resolution_source"] == "auto"
+    assert resp1["data"]["kind"] == "cmake"
+    assert resp1["data"]["remembered"] is True
+    assert resp1["data"]["artifact_path"] == str(elf.resolve())
+    assert executed[0][0] == ["cmake", "--build", str(build_dir.resolve())]
+
+    # Second call: no args at all -> reuses saved profile build without rescanning
+    resp2 = _call_tool("build_firmware", {})
+    assert resp2["ok"] is True
+    assert resp2["data"]["resolution_source"] == "profile"
+    assert resp2["data"]["kind"] == "cmake"
+    assert len(executed) == 2
+
+
+def test_build_firmware_auto_ambiguous_requests_user_choice(tmp_path, monkeypatch):
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CMakeCache.txt").write_text("CMAKE_PROJECT_NAME:STATIC=app\n", encoding="utf-8")
+    (tmp_path / "Makefile").write_text("all:\n\t@true\n", encoding="utf-8")
+
+    monkeypatch.setattr(server, "debug_profile", server.DebugProfileStore())
+    monkeypatch.setattr(
+        build_mod,
+        "detect_build_tools",
+        lambda **_: {
+            "cmake": {"available": True, "path": "/usr/bin/cmake"},
+            "make": {"available": True, "path": "/usr/bin/make"},
+            "arm_none_eabi_gcc": {"available": True, "path": "/usr/bin/arm-none-eabi-gcc"},
+            "uv4": {"available": False, "path": None},
+            "ninja": {"available": False, "path": None},
+            "cbuild": {"available": False, "path": None},
+            "pio": {"available": False, "path": None},
+            "cargo": {"available": False, "path": None},
+        },
+    )
+
+    resp = _call_tool("build_firmware", {"project_root": str(tmp_path)})
+
+    assert resp["ok"] is False
+    assert resp["error"]["code"] == "build_choice_required"
+    raw = resp["raw_response"]
+    assert raw["selection_status"] == "ambiguous"
+    assert len(raw["candidates"]) == 2
+    assert raw["recommended"]["id"] == "cmake:build"
+
+
+def test_build_firmware_auto_unavailable_reports_missing_tools(tmp_path, monkeypatch):
+    (tmp_path / "app.uvprojx").write_text("<Project />", encoding="utf-8")
+
+    monkeypatch.setattr(server, "debug_profile", server.DebugProfileStore())
+    monkeypatch.setattr(
+        build_mod,
+        "detect_build_tools",
+        lambda **_: {
+            "cmake": {"available": False, "path": None},
+            "make": {"available": False, "path": None},
+            "arm_none_eabi_gcc": {"available": False, "path": None},
+            "uv4": {"available": False, "path": None},
+            "ninja": {"available": False, "path": None},
+            "cbuild": {"available": False, "path": None},
+            "pio": {"available": False, "path": None},
+            "cargo": {"available": False, "path": None},
+        },
+    )
+
+    resp = _call_tool("build_firmware", {"project_root": str(tmp_path)})
+
+    assert resp["ok"] is False
+    assert resp["error"]["code"] == "build_not_available"
+    assert resp["raw_response"]["selection_status"] == "unavailable"
+    assert resp["raw_response"]["candidates"][0]["missing_tools"] == ["UV4.exe"]
