@@ -16,6 +16,7 @@ class DebugProfileStore:
         "reset",
         "hil",
         "hub",
+        "build",
         "notes",
     }
 

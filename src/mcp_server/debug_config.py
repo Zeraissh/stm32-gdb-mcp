@@ -2,7 +2,10 @@ from pathlib import Path
 
 import yaml
 
+from .build import SUPPORTED_BUILD_KINDS
+
 ALLOWED_SERVER_TYPES = {"openocd", "stlink", "jlink"}
+ALLOWED_BUILD_KINDS = set(SUPPORTED_BUILD_KINDS) | {"auto"}
 TOP_LEVEL_FIELDS = {
     "mcu",
     "board",
@@ -20,6 +23,7 @@ TOP_LEVEL_FIELDS = {
     "reset",
     "hil",
     "hub",
+    "build",
     "notes",
 }
 
@@ -40,6 +44,12 @@ def load_debug_config(path: str) -> dict:
             value = data["swo"].get("file")
             if isinstance(value, str) and value.strip():
                 data["swo"]["file"] = _resolve_path(value, config_path.parent)
+        if isinstance(data.get("build"), dict):
+            data["build"] = dict(data["build"])
+            for field in ("project", "build_dir", "directory", "cwd", "elf_path"):
+                value = data["build"].get(field)
+                if isinstance(value, str) and value.strip():
+                    data["build"][field] = _resolve_path(value, config_path.parent)
     return {
         "path": str(config_path),
         "config": data,
@@ -93,6 +103,7 @@ def validate_debug_config(config: dict) -> dict:
     _validate_reset(config.get("reset"), errors)
     _validate_hil(config.get("hil"), errors)
     _validate_hub(config.get("hub"), errors)
+    _validate_build(config.get("build"), errors)
 
     return {
         "valid": not errors,
@@ -267,6 +278,33 @@ def _validate_hub(hub, errors: list[str]):
                     continue
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
                     errors.append(f"hub.power_cycle.{field} must be a non-negative number")
+
+
+def _validate_build(build, errors: list[str]):
+    if build is None:
+        return
+    if not isinstance(build, dict):
+        errors.append("build must be an object")
+        return
+    kind = build.get("kind")
+    if kind is not None and (not isinstance(kind, str) or kind.lower() not in ALLOWED_BUILD_KINDS):
+        allowed = ", ".join(sorted(ALLOWED_BUILD_KINDS))
+        errors.append(f"build.kind must be one of: {allowed}")
+    for field in ("project", "build_dir", "directory", "preset", "target", "config", "uv4_path", "cwd", "elf_path"):
+        value = build.get(field)
+        if value is not None and (not isinstance(value, str) or not value.strip()):
+            errors.append(f"build.{field} must not be empty when provided")
+    command = build.get("command")
+    if command is not None and not _is_string_list(command):
+        errors.append("build.command must be a list of strings")
+    rebuild = build.get("rebuild")
+    if rebuild is not None and not isinstance(rebuild, bool):
+        errors.append("build.rebuild must be a boolean")
+    timeout_sec = build.get("timeout_sec")
+    if timeout_sec is not None and (
+        isinstance(timeout_sec, bool) or not isinstance(timeout_sec, (int, float)) or timeout_sec <= 0
+    ):
+        errors.append("build.timeout_sec must be a positive number")
 
 
 def _is_string_list(value):

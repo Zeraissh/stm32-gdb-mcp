@@ -46,3 +46,18 @@ def test_inspect_project_uses_profile_paths_when_no_root_scan(tmp_path):
     assert result["mcu"] == "STM32G474RE"
     assert result["files"]["elf"] == [str(elf)]
     assert result["files"]["svd"] == [str(svd)]
+
+
+def test_inspect_project_surfaces_build_candidates_and_configured_build(tmp_path):
+    project = tmp_path / "fw"
+    (project / "build").mkdir(parents=True)
+    (project / "build" / "CMakeCache.txt").write_text("CMAKE_PROJECT_NAME:STATIC=fw\n", encoding="utf-8")
+
+    configured_build = {"kind": "cmake", "build_dir": str(project / "build")}
+    result = inspect_project(str(project), {"build": configured_build})
+
+    assert "build" in result
+    assert result["build"]["configured"] == configured_build
+    assert any(c["id"] == "cmake:build" for c in result["build"]["candidates"])
+    assert "host_tools" in result["build"]
+
