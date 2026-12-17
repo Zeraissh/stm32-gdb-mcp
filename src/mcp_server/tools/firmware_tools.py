@@ -198,7 +198,19 @@ def _execute_build(ctx: ToolContext, arguments: dict) -> tuple[bool, dict, list[
     built_target = build_mod.parse_keil_built_target(result["output"]) if kind == "keil" else None
     requested_target = resolved.get("target")
     target_mismatch = bool(requested_target and built_target and requested_target != built_target)
-    diag = build_mod.parse_build_diagnostics(result["output"])
+    diag_base_dirs = [
+        d for d in (
+            resolved.get("cwd"),
+            resolved.get("source_dir"),
+            resolved.get("directory"),
+            resolved.get("project"),
+            resolved.get("build_dir"),
+            arguments.get("project_root"),
+            profile.get("project_root"),
+        )
+        if isinstance(d, str) and d
+    ]
+    diag = build_mod.parse_build_diagnostics(result["output"], base_dirs=diag_base_dirs)
 
     artifact_path = None
     if success and not target_mismatch:

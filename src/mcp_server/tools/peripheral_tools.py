@@ -4,6 +4,7 @@ from mcp.types import TextContent, Tool
 
 from ..gdb_decode import decode_memory_bytes
 from ..mi_guard import find_mi_error
+from ..svd_discovery import discover_svd
 from ..tool_response import content_error, content_success
 from ._helpers import core_state
 from .context import ToolContext
@@ -83,20 +84,77 @@ def _extract_word(gdb_client, resp, width_bits: int) -> int | None:
     return None
 
 
+def _ensure_svd_loaded(ctx: ToolContext, mcu_override: str | None = None) -> str | None:
+    """Auto-load an SVD file from profile or local packs/CubeIDE if none is loaded yet."""
+    peripherals = getattr(ctx.svd_parser, "peripherals", None)
+    if peripherals:
+        return None
+    profile = ctx.debug_profile.get() if ctx.debug_profile is not None else {}
+    svd_path = profile.get("svd_path")
+    if svd_path:
+        try:
+            ctx.svd_parser.load(svd_path)
+            return str(svd_path)
+        except OSError:
+            pass
+    mcu = mcu_override or profile.get("mcu")
+    if not mcu:
+        return None
+    found = discover_svd(mcu, project_root=profile.get("project_root"))
+    best = found.get("best")
+    if not best:
+        return None
+    ctx.svd_parser.load(best["path"])
+    if ctx.debug_profile is not None:
+        ctx.debug_profile.update({"svd_path": best["path"]})
+    return str(best["path"])
+
+
 @register(Tool(
     name="load_svd",
-    description="Loads an SVD file for peripheral parsing.",
+    description="Loads an SVD file for peripheral parsing. Omit filepath to auto-discover a matching "
+                ".svd for the MCU from the project or local Keil CMSIS Packs / STM32CubeIDE installs.",
     inputSchema={
         "type": "object",
         "properties": {
-            "filepath": {"type": "string", "description": "Path to the .svd file."}
+            "filepath": {"type": "string", "description": "Path to the .svd file (optional if mcu or debug_profile.mcu is set)."},
+            "mcu": {"type": "string", "description": "MCU name for auto-discovery when filepath is omitted (defaults to debug_profile.mcu)."},
         },
-        "required": ["filepath"]
     }
 ))
 def load_svd(ctx: ToolContext, arguments: dict) -> list[TextContent]:
-    ctx.svd_parser.load(arguments["filepath"])
-    return [content_success({"message": "SVD file loaded successfully", "filepath": arguments["filepath"]})]
+    filepath = arguments.get("filepath")
+    if filepath:
+        ctx.svd_parser.load(filepath)
+        return [content_success({"message": "SVD file loaded successfully", "filepath": filepath})]
+
+    profile = ctx.debug_profile.get() if ctx.debug_profile is not None else {}
+    mcu = arguments.get("mcu") or profile.get("mcu")
+    if not mcu:
+        return [content_error(
+            "load_svd requires 'filepath' or an MCU name (pass mcu=... or set debug_profile.mcu) for auto-discovery.",
+            code="missing_argument",
+            suggested_next_actions=["inspect_project", "debug_profile(action=set)"],
+        )]
+    found = discover_svd(mcu, project_root=profile.get("project_root"))
+    best = found.get("best")
+    if not best:
+        return [content_error(
+            f"No matching .svd file found locally for MCU '{mcu}'. Pass an explicit filepath or set STM32_GDB_MCP_SVD_DIRS.",
+            code="svd_not_found",
+            raw_response=found,
+            suggested_next_actions=["inspect_project"],
+        )]
+    ctx.svd_parser.load(best["path"])
+    if ctx.debug_profile is not None:
+        ctx.debug_profile.update({"svd_path": best["path"]})
+    return [content_success({
+        "message": "SVD file auto-discovered and loaded",
+        "filepath": best["path"],
+        "auto_discovered": True,
+        "source": best["source"],
+        "score": best["score"],
+    })]
 
 
 @register(Tool(
@@ -121,6 +179,7 @@ def load_svd(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     }
 ))
 def read_peripheral_register(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+    _ensure_svd_loaded(ctx)
     try:
         mode, targets, skipped = _resolve_targets(ctx.svd_parser, arguments)
     except ValueError as exc:
@@ -216,6 +275,7 @@ def read_peripheral_register(ctx: ToolContext, arguments: dict) -> list[TextCont
     }
 ))
 def decode_peripheral_register(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+    _ensure_svd_loaded(ctx)
     try:
         mode, targets, skipped = _resolve_targets(ctx.svd_parser, arguments)
     except ValueError as exc:
