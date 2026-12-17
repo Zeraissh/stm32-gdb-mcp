@@ -28,10 +28,12 @@ def test_server_exposes_debug_closure_tools():
     assert "diagnose_fault" in tool_names
     assert "decode_peripheral_register" in tool_names
     assert "inspect_project" in tool_names
-    assert "detect_rtos" in tool_names
+    assert "detect_rtos" not in tool_names
     assert "read_freertos" in tool_names
 
     # Action-dispatched families replace their single-purpose tools.
+    assert "session" in tool_names
+    assert "execution" in tool_names
     assert "logging" in tool_names
     assert "expressions" in tool_names
     assert "debug_config" in tool_names
@@ -331,7 +333,7 @@ def test_server_exposes_run_and_wait_tools():
     tools = asyncio.run(handle_list_tools())
     tool_names = {tool.name for tool in tools}
 
-    assert "run_and_wait" in tool_names
+    assert "execution" in tool_names
     assert "wait_for_stop" in tool_names
 
 
@@ -340,14 +342,14 @@ def test_server_exposes_tier3_depth_tools():
     tool_names = {tool.name for tool in tools}
 
     for expected in (
-        "step", "run_to_line", "disassemble", "verify_flash", "sample_pc",
+        "execution", "run_to_line", "disassemble", "verify_flash", "sample_pc",
         # depth ops now live behind action-dispatched families:
         "inspect_symbol",   # sizeof / lookup_type / address_of / resolve_address / list_*
         "coredump",         # capture / load
         "read_registers",   # core / fault / cycle
     ):
         assert expected in tool_names
-    # old per-kind step tools merged into `step`; depth singles merged into families
+    # old per-kind step tools merged into `execution`; depth singles merged into families
     assert "step_out" not in tool_names and "step_into" not in tool_names
     for gone in ("sizeof", "lookup_type", "address_of", "capture_coredump", "read_cycle_counter"):
         assert gone not in tool_names
@@ -1056,11 +1058,10 @@ def test_call_rejects_recursion():
 def test_compact_mode_exposes_small_core_with_call(monkeypatch):
     monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "1")
     names = {t.name for t in asyncio.run(handle_list_tools())}
-    assert "start_debug_session" in names and "call" in names and "batch" in names
+    assert "session" in names and "execution" in names and "call" in names and "batch" in names
     assert "call_read" in names                # the prompt-free path to hidden read-only tools
-    assert len(names) < 64                     # still under typical client tool-count caps
-    for listed in ("read_freertos", "step", "expressions", "snapshot", "frame",
-                   "sample_pc", "setup_swo", "inspect_symbol"):
+    assert len(names) <= 35                    # comfortably under 40-tool client caps
+    for listed in ("read_freertos", "expressions", "snapshot", "frame", "inspect_symbol"):
         assert listed in names
     assert "run_pipeline" not in names         # design tools stay behind call / DESIGN=1
     # Full mode exposes the complete consolidated surface without a brittle fixed count.
@@ -1783,7 +1784,7 @@ def test_server_exposes_composite_tools():
     assert "debug_until" in tool_names
     assert "capture_state" in tool_names
     assert "flash_and_run" in tool_names
-    assert "run_for_duration" in tool_names
+    assert "execution" in tool_names
 
 
 def test_read_core_registers_returns_decoded_map_and_summary(monkeypatch):
@@ -1879,7 +1880,7 @@ def test_run_for_duration_tool_accepts_low_rate_sampling(monkeypatch):
 
     monkeypatch.setattr(server_module, "run_for_duration", fake_run_for_duration)
 
-    tool = next(tool for tool in asyncio.run(handle_list_tools()) if tool.name == "run_for_duration")
+    tool = next(tool for tool in asyncio.run(handle_list_tools()) if tool.name == "execution")
     assert "sample" in tool.inputSchema["properties"]
 
     payload = _payload(asyncio.run(handle_call_tool(
@@ -3531,11 +3532,12 @@ def test_core_state_is_omitted_when_the_run_state_is_unknown(monkeypatch):
 
 def test_compact_surface_offers_a_resume_next_to_halt(monkeypatch):
     monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "1")
-    names = {tool.name for tool in asyncio.run(handle_list_tools())}
+    tools = {tool.name: tool for tool in asyncio.run(handle_list_tools())}
 
     # Without one, agents used run_for_duration purely for its resume side effect.
-    assert "halt_execution" in names
-    assert "continue_execution" in names
+    assert "execution" in tools
+    actions = set(tools["execution"].inputSchema["properties"]["action"]["enum"])
+    assert {"halt", "continue"} <= actions
 
 
 # --- issue #39: an empty profile must not read as a wrongly-filled one ---

@@ -64,7 +64,7 @@ def test_design_tools_stay_unlisted_until_requested_and_remain_callable(monkeypa
     monkeypatch.delenv("STM32_GDB_MCP_COMPACT", raising=False)
     names = {tool.name for tool in asyncio.run(handle_list_tools())}
 
-    assert "start_debug_session" in names
+    assert "session" in names
     assert "run_pipeline" not in names
     assert "import_netlist" not in names
 

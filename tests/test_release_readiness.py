@@ -249,13 +249,16 @@ def test_tool_surface_keeps_compact_core_and_merged_families():
     base = [
         Tool(name="set_breakpoint", description="", inputSchema={}),
         Tool(name="start_debug_session", description="", inputSchema={}),
+        Tool(name="flash_and_run", description="", inputSchema={}),
     ]
 
     advertised = advertised_tools(base)
     names = {tool.name for tool in advertised}
 
     assert "set_breakpoint" not in names
-    assert "start_debug_session" in names
+    assert "start_debug_session" not in names
+    assert "session" in names
+    assert "flash_and_run" in names
     assert "breakpoint" in names
 
 
