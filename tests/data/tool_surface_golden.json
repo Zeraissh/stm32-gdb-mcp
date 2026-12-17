@@ -1,46 +1,30 @@
 {
  "compact_names": [
-  "start_debug_session",
-  "stop_debug_session",
   "self_check",
   "detect_probe",
-  "suggest_server_args",
   "batch",
   "batch_read",
   "call",
   "call_read",
   "tool_help",
   "mcp_info",
-  "recover_session",
   "build_firmware",
   "load_symbols",
   "flash_firmware",
   "reset_target",
-  "continue_execution",
-  "halt_execution",
-  "run_and_wait",
   "debug_until",
   "capture_state",
   "flash_and_run",
-  "run_for_duration",
-  "step",
   "read_variable",
   "read_memory",
   "write_memory",
   "read_call_stack",
-  "analyze_stack",
   "reconstruct_fault_context",
   "inspect_project",
-  "detect_rtos",
   "read_freertos",
   "read_peripheral_register",
-  "get_session",
-  "list_sessions",
-  "close_session",
-  "report_issue",
-  "run_scenario",
-  "setup_swo",
-  "sample_pc",
+  "session",
+  "execution",
   "logging",
   "serial",
   "breakpoint",
@@ -52,84 +36,6 @@
   "hub"
  ],
  "tools": [
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
-   },
-   "description": "Starts the specified GDB Server (openocd, stlink, jlink) and connects the GDB Client to it. openocd REQUIRES server_args naming the probe and target, e.g. ['-f','interface/stlink.cfg','-f','target/stm32l4x.cfg'] \u2014 without them OpenOCD cannot find a config or adapter. Omitted values come from the active debug profile.",
-   "inputSchema": {
-    "properties": {
-     "hub_channel": {
-      "description": "Take the probe on this hub channel, using the usb_location recorded for it in the profile's hub.map. Falls back to hub.channel, then to the map entry whose label matches this session's name.",
-      "type": "integer"
-     },
-     "probe": {
-      "description": "Optional OpenOCD probe type: stlink, jlink, or cmsis-dap. Falls back to the profile, then a unique detected probe.",
-      "type": "string"
-     },
-     "serial": {
-      "description": "Probe/ST-Link serial to select a specific board (for concurrent multi-target). Auto-added as 'adapter serial <serial>'.",
-      "type": "string"
-     },
-     "server_args": {
-      "description": "Optional args for the server e.g. ['-f', 'interface/stlink.cfg', '-f', 'target/stm32f4x.cfg']",
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "server_type": {
-      "description": "Type of debug server backend.",
-      "enum": [
-       "openocd",
-       "stlink",
-       "jlink"
-      ],
-      "type": "string"
-     },
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     },
-     "speed_khz": {
-      "description": "OpenOCD adapter clock used when server_args are inferred (default 4000).",
-      "type": "integer"
-     },
-     "usb_location": {
-      "description": "Select the probe by physical USB position, e.g. '1-1.4'. This is how to pick one of several probes that report NO serial number (most clone ST-Links), and unlike hub isolation it disconnects nobody -- two sessions can debug two boards at once. Added as 'adapter usb location <value>'. Usually you want hub_channel instead, which looks this up.",
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "name": "start_debug_session"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
-   },
-   "description": "Stops the GDB client/server, variable tracking, and all active RTT/SWO/UART readers. An adopted server (one this session attached to but did not spawn) is left running unless stop_adopted=true, which asks OpenOCD to exit via its telnet/tcl port and checks that the gdb port closed. Never hard-kills the process.",
-   "inputSchema": {
-    "properties": {
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     },
-     "stop_adopted": {
-      "description": "Also shut down a GDB server this session adopted rather than spawned. Sends OpenOCD 'shutdown' on that server's TCL or telnet port, then checks the gdb port is free. Default false: the adopted server is left running.",
-      "type": "boolean"
-     }
-    },
-    "type": "object"
-   },
-   "name": "stop_debug_session"
-  },
   {
    "annotations": {
     "destructiveHint": false,
@@ -440,33 +346,6 @@
   },
   {
    "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
-   },
-   "description": "Recovers a dropped or wedged session: cleanly tears down the GDB client and server, then restarts the server (with retry/backoff for a busy probe) using the last start_debug_session arguments and reconnects. Use after a probe_unavailable or connection_lost error. When a programmable USB hub is configured (debug_profile hub.channel), a retry that cannot fix the probe escalates to toggling its USB data lines and then power-cycling the port -- the only in-band cure for a wedged endpoint. Any hub action taken is reported in recovery_steps.",
-   "inputSchema": {
-    "properties": {
-     "deep": {
-      "description": "Add a long (2 s) power-off rung to drain bulk capacitance.",
-      "type": "boolean"
-     },
-     "escalate": {
-      "description": "Allow hub data-line/power escalation when a plain retry fails (default true).",
-      "type": "boolean"
-     },
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "name": "recover_session"
-  },
-  {
-   "annotations": {
     "destructiveHint": true,
     "idempotentHint": false,
     "openWorldHint": true,
@@ -663,67 +542,6 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Resumes execution of the target device until the next breakpoint. Safe to call when the target is already running (reports already_running instead of erroring), so 'make sure it is running' is expressible.",
-   "inputSchema": {
-    "properties": {
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "name": "continue_execution"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
-   },
-   "description": "Interrupts/halts the target device execution.",
-   "inputSchema": {
-    "properties": {
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "name": "halt_execution"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
-   },
-   "description": "Resumes the target and waits, returning a structured stop event (reason, symbolized frame, breakpoint id, signal) or a timeout. Use this instead of continue_execution + polling to close the debug loop.",
-   "inputSchema": {
-    "properties": {
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     },
-     "timeout_sec": {
-      "description": "Max seconds to wait for a stop (default 10).",
-      "type": "number"
-     }
-    },
-    "type": "object"
-   },
-   "name": "run_and_wait"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
-   },
    "description": "One-call repro step: set an optional conditional/temporary breakpoint at a location, run, and return the stop event PLUS the decoded backtrace and innermost-frame locals. Collapses set_breakpoint + run + read frame/vars into a single round-trip.",
    "inputSchema": {
     "properties": {
@@ -840,88 +658,6 @@
   {
    "annotations": {
     "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
-   },
-   "description": "Runs the target freely for a wall-clock duration, halts it, and returns one structured report with final frame/context and optional expression captures. Useful for counters, telemetry buffers, polling loops, and timing-sensitive bus diagnostics without breakpoint perturbation.",
-   "inputSchema": {
-    "properties": {
-     "capture": {
-      "properties": {
-       "expressions": {
-        "description": "Optional GDB/C expressions to capture after halting.",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "table": {
-        "description": "Optional indexed table capture after halting: {index_range:[start,end], columns:[prefix,...]}.",
-        "type": "object"
-       }
-      },
-      "type": "object"
-     },
-     "duration_sec": {
-      "description": "Seconds to let the target run freely.",
-      "type": "number"
-     },
-     "resume_after": {
-      "description": "Resume execution after capture (default false).",
-      "type": "boolean"
-     },
-     "sample": {
-      "description": "Best-effort low-rate debugger polling while running; does not halt the target.",
-      "properties": {
-       "expressions": {
-        "description": "GDB/C expressions to poll while the target runs.",
-        "items": {
-         "type": "string"
-        },
-        "type": "array"
-       },
-       "interval_ms": {
-        "description": "Low-rate polling interval in milliseconds.",
-        "type": "number"
-       },
-       "interval_sec": {
-        "description": "Low-rate polling interval in seconds.",
-        "type": "number"
-       },
-       "max_samples": {
-        "description": "Safety cap on generated samples (default 10000).",
-        "type": "integer"
-       },
-       "table": {
-        "description": "Optional indexed table to poll: {index_range:[start,end], columns:[prefix,...]}.",
-        "type": "object"
-       }
-      },
-      "type": "object"
-     },
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     },
-     "then": {
-      "description": "Action after duration (default halt).",
-      "enum": [
-       "halt"
-      ],
-      "type": "string"
-     }
-    },
-    "required": [
-     "duration_sec"
-    ],
-    "type": "object"
-   },
-   "name": "run_for_duration"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
     "idempotentHint": true,
     "openWorldHint": false,
     "readOnlyHint": true
@@ -941,39 +677,6 @@
     "type": "object"
    },
    "name": "wait_for_stop"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
-   },
-   "description": "Single-steps the target: kind='over' (over the line), 'into' (into calls), 'out' (run until the function returns), or 'instruction' (one machine instruction; set over=true to step over a call).",
-   "inputSchema": {
-    "properties": {
-     "kind": {
-      "description": "Step kind (default 'over').",
-      "enum": [
-       "over",
-       "into",
-       "out",
-       "instruction"
-      ],
-      "type": "string"
-     },
-     "over": {
-      "description": "For kind='instruction', step over a called function.",
-      "type": "boolean"
-     },
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "name": "step"
   },
   {
    "annotations": {
@@ -1226,26 +929,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Detects whether FreeRTOS symbols are available in the current GDB session.",
-   "inputSchema": {
-    "properties": {
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "name": "detect_rtos"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
-   },
-   "description": "Reads FreeRTOS state by 'what': 'current_task' (pxCurrentTCB), 'tasks' (ready list: names/priorities/TCB/stack), 'task_lists' (ready/delayed/suspended/deleted), 'queue' or 'mutex' (needs handle = a Queue_t expression), or 'heap' (heap_4/5 usage).",
+   "description": "Reads FreeRTOS state by 'what': 'detect' (check FreeRTOS symbols), 'current_task' (pxCurrentTCB), 'tasks' (ready list: names/priorities/TCB/stack), 'task_lists' (ready/delayed/suspended/deleted), 'queue' or 'mutex' (needs handle = a Queue_t expression), or 'heap' (heap_4/5 usage).",
    "inputSchema": {
     "properties": {
      "handle": {
@@ -1266,6 +950,7 @@
      },
      "what": {
       "enum": [
+       "detect",
        "current_task",
        "tasks",
        "task_lists",
@@ -1419,38 +1104,6 @@
   {
    "annotations": {
     "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
-   },
-   "description": "Returns this session's record by view: 'journal' (every tool call with args/ok/summary/duration; supports limit), 'timeline' (compact human-readable replay), or 'metrics' (per-tool call counts, success/failure, durations).",
-   "inputSchema": {
-    "properties": {
-     "limit": {
-      "description": "journal: return only the most recent N entries.",
-      "type": "integer"
-     },
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     },
-     "view": {
-      "description": "Which view (default journal).",
-      "enum": [
-       "journal",
-       "timeline",
-       "metrics"
-      ],
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "name": "get_session"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
     "idempotentHint": false,
     "openWorldHint": false,
     "readOnlyHint": false
@@ -1466,55 +1119,6 @@
     "type": "object"
    },
    "name": "clear_session_journal"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": true,
-    "openWorldHint": false,
-    "readOnlyHint": true
-   },
-   "description": "Lists all debug target sessions (the 'default' one plus any named) with their liveness and port. To debug MULTIPLE boards at once, pass a 'session' argument (any string) to any tool \u2014 e.g. start_debug_session(session='rackA', ...) \u2014 and each gets fully isolated state.",
-   "inputSchema": {
-    "properties": {
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     }
-    },
-    "type": "object"
-   },
-   "name": "list_sessions"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": false,
-    "openWorldHint": false,
-    "readOnlyHint": false
-   },
-   "description": "Closes a named debug session, tearing down its GDB client and server. An adopted server is left running unless stop_adopted=true, which shuts it down over its telnet/tcl port. The session stays open if that shutdown does not free the port, so it can be retried.",
-   "inputSchema": {
-    "properties": {
-     "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
-      "type": "string"
-     },
-     "session_id": {
-      "description": "Name of the session to close, e.g. 'rackA'.",
-      "type": "string"
-     },
-     "stop_adopted": {
-      "description": "Also shut down a GDB server this session adopted rather than spawned. Default false: the adopted server is left running.",
-      "type": "boolean"
-     }
-    },
-    "required": [
-     "session_id"
-    ],
-    "type": "object"
-   },
-   "name": "close_session"
   },
   {
    "annotations": {
@@ -2422,7 +2026,348 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Firmware log capture over a channel. action=start(channel[,port,baudrate,command,args,file,timeout]) | stop(channel) | get(channel[,limit,since_index,clear]) | clear(channel). channel=rtt|swo|uart; uart takes port/baudrate, rtt/swo take command/args or file.",
+   "description": "Debug session lifecycle and inspection. action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location]) | stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit]) | list | close(session_id[,stop_adopted]).",
+   "inputSchema": {
+    "oneOf": [
+     {
+      "properties": {
+       "action": {
+        "const": "start"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "start"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "stop"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "stop"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "recover"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "recover"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "get"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "get"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "list"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "list"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "close"
+       },
+       "stop_adopted": {
+        "description": "Also shut down a GDB server this session adopted rather than spawned. Default false: the adopted server is left running.",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "action",
+       "session_id"
+      ],
+      "title": "close"
+     }
+    ],
+    "properties": {
+     "action": {
+      "description": "Which operation to perform.",
+      "enum": [
+       "start",
+       "stop",
+       "recover",
+       "get",
+       "list",
+       "close"
+      ],
+      "type": "string"
+     },
+     "deep": {
+      "description": "Add a long (2 s) power-off rung to drain bulk capacitance.",
+      "type": "boolean"
+     },
+     "escalate": {
+      "description": "Allow hub data-line/power escalation when a plain retry fails (default true).",
+      "type": "boolean"
+     },
+     "hub_channel": {
+      "description": "Take the probe on this hub channel, using the usb_location recorded for it in the profile's hub.map. Falls back to hub.channel, then to the map entry whose label matches this session's name.",
+      "type": "integer"
+     },
+     "limit": {
+      "description": "journal: return only the most recent N entries.",
+      "type": "integer"
+     },
+     "probe": {
+      "description": "Optional OpenOCD probe type: stlink, jlink, or cmsis-dap. Falls back to the profile, then a unique detected probe.",
+      "type": "string"
+     },
+     "serial": {
+      "description": "Probe/ST-Link serial to select a specific board (for concurrent multi-target). Auto-added as 'adapter serial <serial>'.",
+      "type": "string"
+     },
+     "server_args": {
+      "description": "Optional args for the server e.g. ['-f', 'interface/stlink.cfg', '-f', 'target/stm32f4x.cfg']",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "server_type": {
+      "description": "Type of debug server backend.",
+      "enum": [
+       "openocd",
+       "stlink",
+       "jlink"
+      ],
+      "type": "string"
+     },
+     "session": {
+      "description": "Optional debug-session name. Omit for the default target.",
+      "type": "string"
+     },
+     "session_id": {
+      "description": "Name of the session to close, e.g. 'rackA'.",
+      "type": "string"
+     },
+     "speed_khz": {
+      "description": "OpenOCD adapter clock used when server_args are inferred (default 4000).",
+      "type": "integer"
+     },
+     "stop_adopted": {
+      "description": "Also shut down a GDB server this session adopted rather than spawned. Sends OpenOCD 'shutdown' on that server's TCL or telnet port, then checks the gdb port is free. Default false: the adopted server is left running.",
+      "type": "boolean"
+     },
+     "usb_location": {
+      "description": "Select the probe by physical USB position, e.g. '1-1.4'. This is how to pick one of several probes that report NO serial number (most clone ST-Links), and unlike hub isolation it disconnects nobody -- two sessions can debug two boards at once. Added as 'adapter usb location <value>'. Usually you want hub_channel instead, which looks this up.",
+      "type": "string"
+     },
+     "view": {
+      "description": "Which view (default journal).",
+      "enum": [
+       "journal",
+       "timeline",
+       "metrics"
+      ],
+      "type": "string"
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "type": "object"
+   },
+   "name": "session"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "description": "Target execution control. action=continue | halt | run_and_wait([timeout_sec]) | run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over]). step kind=over|into|out|instruction.",
+   "inputSchema": {
+    "oneOf": [
+     {
+      "properties": {
+       "action": {
+        "const": "continue"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "continue"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "halt"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "halt"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "run_and_wait"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "run_and_wait"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "run_for_duration"
+       }
+      },
+      "required": [
+       "action",
+       "duration_sec"
+      ],
+      "title": "run_for_duration"
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "step"
+       }
+      },
+      "required": [
+       "action"
+      ],
+      "title": "step"
+     }
+    ],
+    "properties": {
+     "action": {
+      "description": "Which operation to perform.",
+      "enum": [
+       "continue",
+       "halt",
+       "run_and_wait",
+       "run_for_duration",
+       "step"
+      ],
+      "type": "string"
+     },
+     "capture": {
+      "properties": {
+       "expressions": {
+        "description": "Optional GDB/C expressions to capture after halting.",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "table": {
+        "description": "Optional indexed table capture after halting: {index_range:[start,end], columns:[prefix,...]}.",
+        "type": "object"
+       }
+      },
+      "type": "object"
+     },
+     "duration_sec": {
+      "description": "Seconds to let the target run freely.",
+      "type": "number"
+     },
+     "kind": {
+      "description": "Step kind (default 'over').",
+      "enum": [
+       "over",
+       "into",
+       "out",
+       "instruction"
+      ],
+      "type": "string"
+     },
+     "over": {
+      "description": "For kind='instruction', step over a called function.",
+      "type": "boolean"
+     },
+     "resume_after": {
+      "description": "Resume execution after capture (default false).",
+      "type": "boolean"
+     },
+     "sample": {
+      "description": "Best-effort low-rate debugger polling while running; does not halt the target.",
+      "properties": {
+       "expressions": {
+        "description": "GDB/C expressions to poll while the target runs.",
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       "interval_ms": {
+        "description": "Low-rate polling interval in milliseconds.",
+        "type": "number"
+       },
+       "interval_sec": {
+        "description": "Low-rate polling interval in seconds.",
+        "type": "number"
+       },
+       "max_samples": {
+        "description": "Safety cap on generated samples (default 10000).",
+        "type": "integer"
+       },
+       "table": {
+        "description": "Optional indexed table to poll: {index_range:[start,end], columns:[prefix,...]}.",
+        "type": "object"
+       }
+      },
+      "type": "object"
+     },
+     "session": {
+      "description": "Optional debug-session name. Omit for the default target.",
+      "type": "string"
+     },
+     "then": {
+      "description": "Action after duration (default halt).",
+      "enum": [
+       "halt"
+      ],
+      "type": "string"
+     },
+     "timeout_sec": {
+      "description": "Max seconds to wait for a stop (default 10).",
+      "type": "number"
+     }
+    },
+    "required": [
+     "action"
+    ],
+    "type": "object"
+   },
+   "name": "execution"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": false,
+    "openWorldHint": false,
+    "readOnlyHint": false
+   },
+   "description": "Firmware log capture (rtt|swo|uart). action=start(channel[,port,baudrate,command,args,file,timeout]) | stop(channel) | get(channel[,limit,since_index,clear]) | clear(channel).",
    "inputSchema": {
     "oneOf": [
      {
@@ -2552,7 +2497,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Interactive serial / RS-485 / BLE-UART (e.g. CH9141+CP210x) frame exchange and monitoring. action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | close([name,all]) | exchange([name,port,baudrate,framing,idle_gap_ms,dtr,rts,tx_text,tx_hex,append,rx_mode,timeout_ms,expected_len,until,expect,expect_hex,flush_rx]) | send([name,tx_text,tx_hex,append]) | read([name,limit,since_index,clear,wait_ms]). append=none|crlf|lf|cr|modbus_rtu|sum8|xor8; rx_mode=idle_gap|length|until; framing='8N1'|'8E1'|'8N2'; name lets one session monitor multiple COM ports concurrently.",
+   "description": "Interactive serial / RS-485 / BLE-UART frame exchange and monitoring. action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | close([name,all]) | exchange([name,port,baudrate,framing,idle_gap_ms,dtr,rts,tx_text,tx_hex,append,rx_mode,timeout_ms,expected_len,until,expect,expect_hex,flush_rx]) | send([name,tx_text,tx_hex,append]) | read([name,limit,since_index,clear,wait_ms]).",
    "inputSchema": {
     "oneOf": [
      {
@@ -2756,7 +2701,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Breakpoint / watchpoint management. action=set([location,breakpoints,condition,temporary,ignore_count]) | delete([breakpoint_id,breakpoint_ids,all]) | list | watch(location,access_type). access_type=r|w|a; set takes location or breakpoints=[...]; delete takes breakpoint_id, breakpoint_ids, or all=true.",
+   "description": "Breakpoint / watchpoint management. action=set([location,breakpoints,condition,temporary,ignore_count]) | delete([breakpoint_id,breakpoint_ids,all]) | list | watch(location,access_type). access_type=r|w|a.",
    "inputSchema": {
     "oneOf": [
      {
@@ -2914,7 +2859,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Evaluate C/GDB expressions. action=assert(assertions) | capture([expressions,table]) | compare(expressions,action). assertions=[{expression,expected[,operator]}]; table={index_range,columns}; compare runs 'action' between the two captures.",
+   "description": "Evaluate C/GDB expressions. action=assert(assertions) | capture([expressions,table]) | compare(expressions,action).",
    "inputSchema": {
     "oneOf": [
      {
@@ -3107,7 +3052,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "GDB operation timeouts. action=get | set(overrides). overrides={connect,reset,memory,...} in seconds.",
+   "description": "GDB operation timeouts. action=get | set(overrides).",
    "inputSchema": {
     "oneOf": [
      {
@@ -3166,7 +3111,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Debug-config file (.json) management. action=load(path) | save(path,config) | validate(config).",
+   "description": "YAML debug-config file management. action=load(path) | save(path,config) | validate(config).",
    "inputSchema": {
     "oneOf": [
      {
@@ -3252,7 +3197,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Active debug profile (mcu/elf/svd/probe). action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,notes,merge]). set merges at the TOP LEVEL ONLY: omitted fields keep their value, but a nested block you pass REPLACES the stored one whole \u2014 hub={map:{3:{label:TC}}} drops the rest of hub, including what hub(action=discover) wrote. merge=true deep-merges nested blocks instead; leave it off to DROP a stale entry, since replace is the only way to remove one. Returns the full resulting profile. A server restart reloads the last YAML this session loaded (debug_config action=load), not unsaved set() edits.",
+   "description": "Active debug profile (mcu/elf/svd/probe/build/hub). action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,build,notes,merge]). Nested blocks replace by default; pass merge=true to deep-merge.",
    "inputSchema": {
     "oneOf": [
      {
@@ -3353,7 +3298,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Read CPU register groups. what=core([include_raw]) | fault | cycle([enable]). fault decodes CFSR/HFSR; cycle reads the DWT cycle counter.",
+   "description": "Read CPU register groups. what=core([include_raw]) | fault | cycle([enable]).",
    "inputSchema": {
     "oneOf": [
      {
@@ -3427,7 +3372,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Symbol / type introspection. what=size(expr) | type(expr) | address(symbol) | resolve(expr) | functions([regex]) | variables([regex]). resolve maps an address back to source, returning {resolved,symbol,offset,section,file,line}; resolved=false means no symbol there.",
+   "description": "Symbol / type introspection. what=size(expr) | type(expr) | address(symbol) | resolve(expr) | functions([regex]) | variables([regex]).",
    "inputSchema": {
     "oneOf": [
      {
@@ -3560,7 +3505,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Typed (struct-aware) memory access. action=read(address,width_bits,count) | write(address,value,width_bits). width_bits=8|16|32|64.",
+   "description": "Typed memory access. action=read(address,width_bits,count) | write(address,value,width_bits). width_bits=8|16|32|64.",
    "inputSchema": {
     "oneOf": [
      {
@@ -3748,7 +3693,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "One-shot diagnostic snapshot. scope=full([include_project,include_rtos,include_logs,log_limit,project_root]) | rtos. full bundles registers+stack+faults; rtos captures task/queue state.",
+   "description": "One-shot diagnostic snapshot. scope=full([include_project,include_rtos,include_logs,log_limit,project_root]) | rtos.",
    "inputSchema": {
     "oneOf": [
      {
@@ -3822,7 +3767,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Stack-frame navigation. action=select(level) | source([location,count]) | variables([level,include_raw]). level 0 is the innermost frame.",
+   "description": "Stack-frame navigation. action=select(level) | source([location,count]) | variables([level,include_raw]).",
    "inputSchema": {
     "oneOf": [
      {
@@ -3909,7 +3854,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Session/transport diagnostics. what=health([reconnect]) | events | server_logs. events returns recent GDB/MI records; server_logs returns the GDB server's stderr.",
+   "description": "Session/transport diagnostics. what=health([reconnect]) | events | server_logs.",
    "inputSchema": {
     "oneOf": [
      {
@@ -3979,7 +3924,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. action=describe | power(state[,channel,channels,confirm]) | data(state[,channel,channels,exclusive,confirm]) | cycle([channel,channels,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). dashboard serves a read-only live web page on 127.0.0.1 and returns its URL. state=on|off; channel is 1-based and defaults to the session's mapped hub channel (or pass channels=[...] for several ports at once). Removing port power cold-boots that board and un-enumerates its probe. Called directly, power/data/cycle need confirm=true while THIS session's own GDB server is live on that port. In local mode that check sees only the calling session; the shared hub daemon covers every registered session. reset_target(strategy=cold) and recover_session are the one deliberate self-confirming exception: naming them is the confirmation, and they stop the session before the cut. hub(action=data, exclusive=true) isolates the rack; hub(action=discover, force=true) bypasses the live-session interlock entirely.",
+   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. action=describe | power(state[,channel,channels,confirm]) | data(state[,channel,channels,exclusive,confirm]) | cycle([channel,channels,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). state=on|off; power/data/cycle require confirm=true while THIS session's own GDB server is live (local mode checks only the calling session; reset_target(strategy=cold) and recover_session are the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack.",
    "inputSchema": {
     "oneOf": [
      {

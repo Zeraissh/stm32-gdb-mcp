@@ -9,17 +9,15 @@ schema with `tool_help`.
 
 ## Session and link / 会话与连接
 
-- `start_debug_session`, `stop_debug_session`, `recover_session`
-- `list_sessions`, `close_session`; pass `session="name"` for multiple boards /
-  多板卡时向任意工具传 `session="name"`
+- `session(action=start|stop|recover|get|list|close)`: session lifecycle & multi-board management; pass `session="name"` for multiple boards / 会话启停、恢复与查询；多板卡时向任意工具传 `session="name"`
 - `self_check`: run immediately after connecting / 连接后立即运行
 - `session_diagnostics(what=health|events|server_logs)`
 - `timeouts(action=get|set)`
 
 ## Build, bring-up, and flash / 构建、启动与烧录
 
-- `build_firmware`: auto-detects host/project build systems (`kind=auto`, `remember=true`) or runs Keil UV4, CMake (build_dir/preset), make, CMSIS-Toolbox (`cbuild`), PlatformIO, Cargo, or custom commands / 支持按环境自动探测（多候选时提示用户选择并可记住配置），以及 Keil、CMake、make、cbuild、PlatformIO、Cargo 和自定义命令
-- `flash_firmware`, `flash_and_run`, `verify_flash`, `reset_target`
+- `build_firmware`: auto-detects host/project build systems (`kind=auto`, `remember=true`, `configure=true`) with structured compiler diagnostics, or runs Keil UV4, CMake (build_dir/preset), make, CMSIS-Toolbox (`cbuild`), PlatformIO, Cargo, or custom commands / 支持按环境自动探测（多候选时提示选择并可记住配置）、返回结构化编译报错，支持 Keil、CMake、make、cbuild、PlatformIO、Cargo 和自定义命令
+- `flash_and_run(build=true)` / `flash_firmware`, `verify_flash`, `reset_target`: one-call build + flash + run-to-main / 支持 `build=true` 一键编译并烧录运行
 - `inspect_project`, `debug_profile(action=get|set)`
 - `debug_config(action=load|save|validate)`
 - `detect_probe`: physical USB probe inventory with serials; never guesses among multiple probes / 读取带序列号的物理 USB 探针；多探针时不猜测
@@ -27,10 +25,8 @@ schema with `tool_help`.
 
 ## Execution control / 执行控制
 
-- `continue_execution`, `halt_execution`, `run_and_wait`, `wait_for_stop`
-- `run_for_duration`: natural run, optional low-rate sample, then halt/capture /
-  自然运行，可选低速采样，结束后暂停并采集
-- `step(kind=over|into|out|instruction)`, `run_to_line`
+- `execution(action=continue|halt|run_and_wait|run_for_duration|step)`: unified run/halt/step/timed-capture control (`step` takes `kind=over|into|out|instruction`) / 统一执行控制（继续、暂停、等待停止、定时运行采样、单步）
+- `wait_for_stop`, `run_to_line`
 - `breakpoint(action=set|delete|list|watch)`: supports `breakpoints=[...]` for batch traps and
   `delete(all=true|breakpoint_ids=[...])` for bulk cleanup / 支持批量下发断点与一键清空断点
 
@@ -56,8 +52,8 @@ schema with `tool_help`.
 
 ## RTOS (FreeRTOS) / 实时系统（FreeRTOS）
 
-- `detect_rtos`, `snapshot(scope=rtos)`
-- `read_freertos(what=current_task|tasks|task_lists|queue|mutex|heap)`
+- `read_freertos(what=detect|current_task|tasks|task_lists|queue|mutex|heap)`
+- `snapshot(scope=rtos)`
 
 ## Logging and tracing / 日志与追踪
 

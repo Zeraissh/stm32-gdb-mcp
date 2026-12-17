@@ -27,23 +27,19 @@ RENAMED_TOOLS = {
     "get_session_journal": 'get_session(view="journal")',
     "get_session_timeline": 'get_session(view="timeline")',
     "get_session_metrics": 'get_session(view="metrics")',
+    "detect_rtos": 'read_freertos(what="detect")',
 }
 
 
 CORE_TOOLS = {
-    "detect_probe", "suggest_server_args", "start_debug_session", "stop_debug_session", "recover_session",
-    "self_check", "debug_profile", "load_symbols",
+    "detect_probe", "session", "self_check", "debug_profile", "load_symbols",
     "build_firmware", "flash_firmware", "flash_and_run",
-    # halt_execution without a resume next to it taught agents to use
-    # run_for_duration as a resume primitive, which is not what it is for (#33).
-    "reset_target", "halt_execution", "continue_execution",
-    "run_and_wait", "run_for_duration", "breakpoint",
+    "reset_target", "execution", "breakpoint",
     "debug_until", "capture_state",
     "read_memory", "write_memory", "read_variable", "read_call_stack",
-    "reconstruct_fault_context", "analyze_stack",
+    "reconstruct_fault_context",
     "logging", "serial", "read_peripheral_register",
-    "batch", "batch_read", "call", "call_read", "run_scenario", "get_session", "report_issue",
-    "list_sessions", "close_session", "tool_help",
+    "batch", "batch_read", "call", "call_read", "tool_help",
     # Compact mode hides most of the surface, which is itself the leading
     # explanation for "the tool I want is missing" -- so the one tool that reports
     # both the running build AND compact_mode has to survive compact mode.
@@ -53,9 +49,8 @@ CORE_TOOLS = {
     "hub",
     # The debug skill's main paths. Hiding these taught agents to call the name
     # from the skill, fail, and only then discover `call`.
-    "step", "expressions", "inspect_project", "inspect_symbol",
-    "detect_rtos", "read_freertos", "snapshot", "frame",
-    "sample_pc", "setup_swo",
+    "expressions", "inspect_project", "inspect_symbol",
+    "read_freertos", "snapshot", "frame",
 }
 
 
@@ -80,37 +75,43 @@ DESIGN_TOOLS = {
 # arguments that did not exist ("watch(expression)" when the schema wants
 # location+access_type) every such call was rejected and had to be retried.
 MERGED = {
+    "session": ("action",
+        {"start": "start_debug_session", "stop": "stop_debug_session", "recover": "recover_session",
+         "get": "get_session", "list": "list_sessions", "close": "close_session"},
+        "Debug session lifecycle and inspection.",
+        "action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location]) | "
+        "stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit]) | list | "
+        "close(session_id[,stop_adopted])."),
+    "execution": ("action",
+        {"continue": "continue_execution", "halt": "halt_execution", "run_and_wait": "run_and_wait",
+         "run_for_duration": "run_for_duration", "step": "step"},
+        "Target execution control.",
+        "action=continue | halt | run_and_wait([timeout_sec]) | "
+        "run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over]). "
+        "step kind=over|into|out|instruction."),
     "logging": ("action",
         {"start": "start_logging", "stop": "stop_logging", "get": "get_logs", "clear": "clear_logs"},
-        "Firmware log capture over a channel.",
+        "Firmware log capture (rtt|swo|uart).",
         "action=start(channel[,port,baudrate,command,args,file,timeout]) | stop(channel) | "
-        "get(channel[,limit,since_index,clear]) | clear(channel). channel=rtt|swo|uart; "
-        "uart takes port/baudrate, rtt/swo take command/args or file."),
+        "get(channel[,limit,since_index,clear]) | clear(channel)."),
     "serial": ("action",
         {"ports": "list_serial_ports", "open": "open_serial_port", "close": "close_serial_port",
          "exchange": "serial_exchange", "send": "serial_send", "read": "serial_read"},
-        "Interactive serial / RS-485 / BLE-UART (e.g. CH9141+CP210x) frame exchange and monitoring.",
-        "action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | "
-        "close([name,all]) | "
+        "Interactive serial / RS-485 / BLE-UART frame exchange and monitoring.",
+        "action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | close([name,all]) | "
         "exchange([name,port,baudrate,framing,idle_gap_ms,dtr,rts,tx_text,tx_hex,append,"
         "rx_mode,timeout_ms,expected_len,until,expect,expect_hex,flush_rx]) | "
-        "send([name,tx_text,tx_hex,append]) | "
-        "read([name,limit,since_index,clear,wait_ms]). "
-        "append=none|crlf|lf|cr|modbus_rtu|sum8|xor8; rx_mode=idle_gap|length|until; "
-        "framing='8N1'|'8E1'|'8N2'; name lets one session monitor multiple COM ports concurrently."),
+        "send([name,tx_text,tx_hex,append]) | read([name,limit,since_index,clear,wait_ms])."),
     "breakpoint": ("action",
         {"set": "set_breakpoint", "delete": "delete_breakpoint", "list": "list_breakpoints", "watch": "set_watchpoint"},
         "Breakpoint / watchpoint management.",
         "action=set([location,breakpoints,condition,temporary,ignore_count]) | "
-        "delete([breakpoint_id,breakpoint_ids,all]) | list | "
-        "watch(location,access_type). access_type=r|w|a; set takes location or breakpoints=[...]; "
-        "delete takes breakpoint_id, breakpoint_ids, or all=true."),
+        "delete([breakpoint_id,breakpoint_ids,all]) | list | watch(location,access_type). "
+        "access_type=r|w|a."),
     "expressions": ("action",
         {"assert": "assert_expressions", "capture": "capture_expressions", "compare": "compare_expressions_after_action"},
         "Evaluate C/GDB expressions.",
-        "action=assert(assertions) | capture([expressions,table]) | compare(expressions,action). "
-        "assertions=[{expression,expected[,operator]}]; table={index_range,columns}; "
-        "compare runs 'action' between the two captures."),
+        "action=assert(assertions) | capture([expressions,table]) | compare(expressions,action)."),
     "coredump": ("action",
         {"capture": "capture_coredump", "load": "load_coredump"},
         "Core-dump capture / load.",
@@ -118,36 +119,28 @@ MERGED = {
     "timeouts": ("action",
         {"get": "get_timeouts", "set": "set_timeouts"},
         "GDB operation timeouts.",
-        "action=get | set(overrides). overrides={connect,reset,memory,...} in seconds."),
+        "action=get | set(overrides)."),
     "debug_config": ("action",
         {"load": "load_debug_config", "save": "save_debug_config", "validate": "validate_debug_config"},
-        "Debug-config file (.json) management.",
+        "YAML debug-config file management.",
         "action=load(path) | save(path,config) | validate(config)."),
     "debug_profile": ("action",
         {"get": "get_debug_profile", "set": "set_debug_profile"},
-        "Active debug profile (mcu/elf/svd/probe).",
-        "action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,notes,merge]). "
-        "set merges at the TOP LEVEL ONLY: omitted fields keep their value, but a nested block you pass "
-        "REPLACES the stored one whole — hub={map:{3:{label:TC}}} drops the rest of hub, including what "
-        "hub(action=discover) wrote. merge=true deep-merges nested blocks instead; leave it off to DROP a "
-        "stale entry, since replace is the only way to remove one. Returns the full resulting profile. "
-        "A server restart reloads the last YAML this session loaded "
-        "(debug_config action=load), not unsaved set() edits."),
+        "Active debug profile (mcu/elf/svd/probe/build/hub).",
+        "action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,build,notes,merge]). "
+        "Nested blocks replace by default; pass merge=true to deep-merge."),
     "read_registers": ("what",
         {"core": "read_core_registers", "fault": "read_fault_registers", "cycle": "read_cycle_counter"},
         "Read CPU register groups.",
-        "what=core([include_raw]) | fault | cycle([enable]). fault decodes CFSR/HFSR; "
-        "cycle reads the DWT cycle counter."),
+        "what=core([include_raw]) | fault | cycle([enable])."),
     "inspect_symbol": ("what",
         {"size": "sizeof", "type": "lookup_type", "address": "address_of",
          "resolve": "resolve_address", "functions": "list_functions", "variables": "list_variables"},
         "Symbol / type introspection.",
-        "what=size(expr) | type(expr) | address(symbol) | resolve(expr) | functions([regex]) | "
-        "variables([regex]). resolve maps an address back to source, returning "
-        "{resolved,symbol,offset,section,file,line}; resolved=false means no symbol there."),
+        "what=size(expr) | type(expr) | address(symbol) | resolve(expr) | functions([regex]) | variables([regex])."),
     "typed_memory": ("action",
         {"read": "read_typed_memory", "write": "write_typed_memory"},
-        "Typed (struct-aware) memory access.",
+        "Typed memory access.",
         "action=read(address,width_bits,count) | write(address,value,width_bits). width_bits=8|16|32|64."),
     "write_guard": ("action",
         {"policy": "set_write_policy", "audit": "get_write_audit_log"},
@@ -156,18 +149,15 @@ MERGED = {
     "snapshot": ("scope",
         {"full": "capture_debug_snapshot", "rtos": "capture_rtos_snapshot"},
         "One-shot diagnostic snapshot.",
-        "scope=full([include_project,include_rtos,include_logs,log_limit,project_root]) | rtos. "
-        "full bundles registers+stack+faults; rtos captures task/queue state."),
+        "scope=full([include_project,include_rtos,include_logs,log_limit,project_root]) | rtos."),
     "frame": ("action",
         {"select": "select_frame", "source": "list_source", "variables": "read_frame_variables"},
         "Stack-frame navigation.",
-        "action=select(level) | source([location,count]) | variables([level,include_raw]). "
-        "level 0 is the innermost frame."),
+        "action=select(level) | source([location,count]) | variables([level,include_raw])."),
     "session_diagnostics": ("what",
         {"health": "check_session_health", "events": "get_gdb_events", "server_logs": "get_gdb_server_logs"},
         "Session/transport diagnostics.",
-        "what=health([reconnect]) | events | server_logs. events returns recent GDB/MI records; "
-        "server_logs returns the GDB server's stderr."),
+        "what=health([reconnect]) | events | server_logs."),
     "hub": ("action",
         {"describe": "describe_hub", "power": "set_hub_power", "data": "set_hub_data",
          "cycle": "power_cycle_target", "measure": "measure_hub_channel",
@@ -178,19 +168,15 @@ MERGED = {
         "cycle([channel,channels,off_ms,settle_ms,confirm]) | "
         "measure([channel,duration_sec,interval_sec,all_channels]) | "
         "discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). "
-        "dashboard serves a read-only live web page on 127.0.0.1 and returns its URL. "
-        "state=on|off; channel is 1-based and defaults to the session's mapped hub channel "
-        "(or pass channels=[...] for several ports at once). "
-        "Removing port power cold-boots that board and un-enumerates its probe. "
-        "Called directly, power/data/cycle need confirm=true while THIS session's own GDB server is live "
-        "on that port. In local mode that check sees only the calling session; the shared hub daemon "
-        "covers every registered session. reset_target(strategy=cold) and recover_session are the one deliberate "
-        "self-confirming exception: naming them is the confirmation, and they stop the session before the cut. "
-        "hub(action=data, exclusive=true) isolates the rack; hub(action=discover, force=true) bypasses the "
-        "live-session interlock entirely."),
+        "state=on|off; power/data/cycle require confirm=true while THIS session's own GDB server is live "
+        "(local mode checks only the calling session; reset_target(strategy=cold) and recover_session are "
+        "the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack."),
 }
 
-MERGED_AWAY = {old for _, mapping, *_ in MERGED.values() for old in mapping.values()}
+MERGED_AWAY = (
+    {old for _, mapping, *_ in MERGED.values() for old in mapping.values()}
+    | {"detect_rtos"}
+)
 
 SESSION_PROPERTY = {
     "type": "string",
@@ -216,6 +202,7 @@ READ_ONLY_EXTRAS = {
     "get_debug_profile", "get_timeouts", "get_write_audit_log", "list_breakpoints",
     "get_gdb_events", "get_gdb_server_logs", "read_typed_memory", "describe_hub",
     "measure_hub_channel", "list_serial_ports", "serial_read",
+    "get_session", "list_sessions", "detect_rtos",
     # A pure function of the caller's own dict -- no session, no file, no hardware
     # (tools/config_tools.py:115). It was the starkest case of the name-only gate
     # refusing something that has nothing to write to.

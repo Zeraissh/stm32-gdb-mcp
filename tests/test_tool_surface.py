@@ -162,8 +162,19 @@ def test_annotations_are_unchanged_by_the_action_aware_gate():
     # with one read-only action must not start claiming to be read-only.
     tools = _tools()
 
-    for name in ("debug_profile", "debug_config", "hub", "breakpoint", "typed_memory"):
+    for name in ("debug_profile", "debug_config", "hub", "breakpoint", "typed_memory", "session", "execution"):
         assert tools[name].annotations.readOnlyHint is False, name
-    for name in ("frame", "snapshot", "inspect_symbol", "read_registers"):
+    for name in ("frame", "snapshot", "inspect_symbol", "read_registers", "read_freertos"):
         assert tools[name].annotations.readOnlyHint is True, name
+
+
+def test_consolidated_compact_surface_stays_under_40_tools_with_session_and_execution(monkeypatch):
+    monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "1")
+    tools = _tools()
+    assert len(tools) <= 35
+    assert {"session", "execution", "read_freertos", "build_firmware", "flash_and_run"} <= set(tools)
+    for gone in ("start_debug_session", "get_session", "continue_execution", "halt_execution", "detect_rtos"):
+        assert gone not in tools
+    assert "detect" in tools["read_freertos"].inputSchema["properties"]["what"]["enum"]
+
 

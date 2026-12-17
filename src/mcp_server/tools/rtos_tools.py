@@ -19,14 +19,14 @@ def detect_rtos(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="read_freertos",
-    description="Reads FreeRTOS state by 'what': 'current_task' (pxCurrentTCB), 'tasks' (ready "
-                "list: names/priorities/TCB/stack), 'task_lists' (ready/delayed/suspended/"
-                "deleted), 'queue' or 'mutex' (needs handle = a Queue_t expression), or 'heap' "
-                "(heap_4/5 usage).",
+    description="Reads FreeRTOS state by 'what': 'detect' (check FreeRTOS symbols), 'current_task' "
+                "(pxCurrentTCB), 'tasks' (ready list: names/priorities/TCB/stack), 'task_lists' "
+                "(ready/delayed/suspended/deleted), 'queue' or 'mutex' (needs handle = a Queue_t "
+                "expression), or 'heap' (heap_4/5 usage).",
     inputSchema={
         "type": "object",
         "properties": {
-            "what": {"type": "string", "enum": ["current_task", "tasks", "task_lists", "queue", "mutex", "heap"]},
+            "what": {"type": "string", "enum": ["detect", "current_task", "tasks", "task_lists", "queue", "mutex", "heap"]},
             "handle": {"type": "string", "description": "For 'queue'/'mutex': GDB expression for the Queue_t pointer/handle."},
             "max_priorities": {"type": "integer", "description": "tasks/task_lists: priority count override."},
             "max_tasks": {"type": "integer", "description": "tasks/task_lists: max tasks to return."}
@@ -37,7 +37,9 @@ def detect_rtos(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 def read_freertos(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     freertos_inspector = ctx.freertos_inspector
     what = arguments["what"]
-    if what == "current_task":
+    if what == "detect":
+        result = freertos_inspector.detect()
+    elif what == "current_task":
         result = freertos_inspector.read_current_task()
     elif what == "tasks":
         result = freertos_inspector.read_tasks(
