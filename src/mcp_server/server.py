@@ -22,6 +22,7 @@ from .debug_config import load_debug_config as _load_debug_config_file
 from .debug_profile import DebugProfileStore
 from .debug_session import SessionManager
 from .error_taxonomy import classify_error
+from .flight_recorder import FlightRecorder
 from .freertos_inspector import FreeRTOSInspector
 from .gdb_client import GdbClientManager
 from .gdb_manager import GdbServerManager
@@ -86,6 +87,7 @@ gdb_client = GdbClientManager()
 svd_parser = SVDParser()
 variable_tracker = VariableTracker(gdb_client)
 debug_profile = DebugProfileStore()
+flight_recorder = FlightRecorder()
 freertos_inspector = FreeRTOSInspector(gdb_client)
 rtt_log_reader = ProcessLogReader("rtt")
 swo_log_reader = ProcessLogReader("swo")
@@ -707,12 +709,21 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
         try:
             payload = json.loads(result[0].text)
             ok = payload.get("ok")
+            err_obj = payload.get("error") if not ok else None
             session_journal.record(
                 name,
                 arguments,
                 ok=ok,
                 summary=step_summary(payload),
-                error=(payload.get("error") if not ok else None),
+                error=err_obj,
+                duration_ms=duration_ms,
+            )
+            flight_recorder.record(
+                run_id=session_journal.run_id,
+                tool=name,
+                arguments=arguments,
+                ok=bool(ok),
+                error=err_obj,
                 duration_ms=duration_ms,
             )
             logger.info("[%s] %s ok=%s %sms", session_journal.run_id, name, ok, duration_ms)
