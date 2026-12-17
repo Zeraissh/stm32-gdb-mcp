@@ -261,3 +261,34 @@ def test_parse_build_diagnostics_gcc_keil_linker_and_cmake():
     assert any(d["file"] == "CMakeLists.txt" and d["line"] == 15 for d in diags)
 
 
+def test_parse_build_diagnostics_attaches_source_snippets(tmp_path):
+    from mcp_server.build import parse_build_diagnostics
+
+    src_dir = tmp_path / "Core" / "Src"
+    src_dir.mkdir(parents=True)
+    main_c = src_dir / "main.c"
+    main_c.write_text(
+        "\n".join([
+            "int main(void) {",
+            "    int a = 1;",
+            "    int b = 2;",
+            "    int c = a + b",
+            "    return c;",
+            "}",
+        ]),
+        encoding="utf-8",
+    )
+
+    parsed = parse_build_diagnostics(
+        "Core/Src/main.c:4:22: error: expected ';' before 'return'\n",
+        base_dirs=[str(tmp_path)],
+        context_lines=2,
+    )
+    diag = parsed["diagnostics"][0]
+    assert "snippet" in diag
+    assert [row["line"] for row in diag["snippet"]] == [2, 3, 4, 5, 6]
+    highlighted = [row for row in diag["snippet"] if row.get("highlight")]
+    assert highlighted == [{"line": 4, "text": "    int c = a + b", "highlight": True}]
+
+
+

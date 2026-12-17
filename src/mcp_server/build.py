@@ -555,12 +555,59 @@ _CMAKE_DIAG_RE = re.compile(
 )
 
 
-def parse_build_diagnostics(output: str, max_items: int = 50) -> dict[str, Any]:
+def _resolve_diag_file(file_str: str, base_dirs: list[str] | None) -> Path | None:
+    if not file_str:
+        return None
+    raw = Path(file_str)
+    if raw.is_absolute() and raw.is_file():
+        return raw
+    for base in base_dirs or []:
+        if not base:
+            continue
+        base_path = Path(base).expanduser()
+        if base_path.is_file():
+            base_path = base_path.parent
+        candidate = (base_path / file_str).resolve()
+        if candidate.is_file():
+            return candidate
+    if raw.is_file():
+        return raw.resolve()
+    return None
+
+
+def _read_source_snippet(path: Path, line_no: int, context_lines: int = 3) -> list[dict[str, Any]] | None:
+    if line_no < 1 or context_lines < 0:
+        return None
+    try:
+        all_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    if line_no > len(all_lines):
+        return None
+    start = max(1, line_no - context_lines)
+    end = min(len(all_lines), line_no + context_lines)
+    snippet: list[dict[str, Any]] = []
+    for num in range(start, end + 1):
+        row: dict[str, Any] = {"line": num, "text": all_lines[num - 1]}
+        if num == line_no:
+            row["highlight"] = True
+        snippet.append(row)
+    return snippet
+
+
+def parse_build_diagnostics(
+    output: str,
+    max_items: int = 50,
+    base_dirs: list[str] | None = None,
+    context_lines: int = 3,
+    max_snippets: int = 10,
+) -> dict[str, Any]:
     """Parse structured compiler/linker/CMake errors and warnings from build output."""
     diagnostics: list[dict[str, Any]] = []
     seen: set[tuple[str, str | None, int | None, int | None, str]] = set()
     error_count = 0
     warning_count = 0
+    snippets_attached = 0
 
     lines = (output or "").splitlines()
     for idx, raw_line in enumerate(lines):
@@ -636,7 +683,21 @@ def parse_build_diagnostics(output: str, max_items: int = 50) -> dict[str, Any]:
             warning_count += 1
 
         if len(diagnostics) < max_items:
-            diagnostics.append({k: v for k, v in entry.items() if v is not None})
+            cleaned = {k: v for k, v in entry.items() if v is not None}
+            if (
+                base_dirs is not None
+                and entry["severity"] == "error"
+                and snippets_attached < max_snippets
+                and isinstance(entry.get("file"), str)
+                and isinstance(entry.get("line"), int)
+            ):
+                resolved_file = _resolve_diag_file(entry["file"], base_dirs)
+                if resolved_file is not None:
+                    snippet = _read_source_snippet(resolved_file, entry["line"], context_lines=context_lines)
+                    if snippet:
+                        cleaned["snippet"] = snippet
+                        snippets_attached += 1
+            diagnostics.append(cleaned)
 
     return {
         "diagnostics": diagnostics,

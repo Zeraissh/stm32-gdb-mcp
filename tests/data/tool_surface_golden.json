@@ -975,11 +975,15 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Loads an SVD file for peripheral parsing.",
+   "description": "Loads an SVD file for peripheral parsing. Omit filepath to auto-discover a matching .svd for the MCU from the project or local Keil CMSIS Packs / STM32CubeIDE installs.",
    "inputSchema": {
     "properties": {
      "filepath": {
-      "description": "Path to the .svd file.",
+      "description": "Path to the .svd file (optional if mcu or debug_profile.mcu is set).",
+      "type": "string"
+     },
+     "mcu": {
+      "description": "MCU name for auto-discovery when filepath is omitted (defaults to debug_profile.mcu).",
       "type": "string"
      },
      "session": {
@@ -987,9 +991,6 @@
       "type": "string"
      }
     },
-    "required": [
-     "filepath"
-    ],
     "type": "object"
    },
    "name": "load_svd"

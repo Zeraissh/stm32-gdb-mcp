@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from .build import discover_build_candidates
+from .svd_discovery import discover_svd
 
 IGNORED_DIRS = {".git", ".venv", "venv", "__pycache__", ".pytest_cache", "node_modules"}
 FILE_KINDS = {
@@ -38,13 +39,21 @@ def inspect_project(project_root: str | None = None, profile: dict | None = None
         if profile.get("build"):
             build_info["configured"] = profile["build"]
 
+    mcu = profile.get("mcu") or metadata.get("mcu")
+    svd_auto = None
+    if not files["svd"] and mcu:
+        found_svd = discover_svd(mcu)
+        if found_svd.get("best"):
+            svd_auto = found_svd["best"]
+
     result = {
         "project_root": str(root) if root else None,
-        "mcu": profile.get("mcu") or metadata.get("mcu"),
+        "mcu": mcu,
         "project_name": metadata.get("project_name"),
         "toolchain": metadata.get("toolchain"),
         "package": metadata.get("package"),
         "files": {kind: sorted(paths) for kind, paths in files.items()},
+        "svd_auto": svd_auto,
         "build": build_info,
     }
     return {key: value for key, value in result.items() if value is not None}
