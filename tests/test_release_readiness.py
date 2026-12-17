@@ -13,15 +13,17 @@ except ModuleNotFoundError:  # Python 3.10; the dev "build" dependency provides 
     import tomli as tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
+SPLIT_LANGUAGE_DOCS = [
+    ("README.md", "README.zh-CN.md"),
+    ("docs/TROUBLESHOOTING.md", "docs/TROUBLESHOOTING.zh-CN.md"),
+    ("docs/hil-validation.md", "docs/hil-validation.zh-CN.md"),
+    ("docs/install-ides.md", "docs/install-ides.zh-CN.md"),
+    ("docs/release.md", "docs/release.zh-CN.md"),
+]
 PUBLIC_BILINGUAL_DOCS = [
-    "README.md",
     "CHANGELOG.md",
     "CONTRIBUTING.md",
     "SECURITY.md",
-    "docs/TROUBLESHOOTING.md",
-    "docs/hil-validation.md",
-    "docs/install-ides.md",
-    "docs/release.md",
     "skills/stm32-debug/SKILL.md",
     "skills/stm32-debug/reference/tool-map.md",
     "skills/stm32-instrument/SKILL.md",
@@ -103,6 +105,32 @@ def test_release_publishes_checksummed_github_assets_after_pypi():
     assert "gh release upload" in workflow
 
 
+@pytest.mark.parametrize(("en_path", "zh_path"), SPLIT_LANGUAGE_DOCS)
+def test_split_language_docs_have_single_language_pairs_and_cross_links(en_path, zh_path):
+    en_file = ROOT / en_path
+    zh_file = ROOT / zh_path
+    assert en_file.is_file(), en_path
+    assert zh_file.is_file(), zh_path
+
+    en_text = en_file.read_text(encoding="utf-8")
+    zh_text = zh_file.read_text(encoding="utf-8")
+
+    # Cross-language switcher hyperlinks must point to each other.
+    assert f"({zh_file.name})" in en_text, f"{en_path} missing link to {zh_file.name}"
+    assert f"({en_file.name})" in zh_text, f"{zh_path} missing link to {en_file.name}"
+
+    # English doc headings stay clean English (no inline bilingual headings).
+    in_fence = False
+    for line in en_text.splitlines():
+        if line.startswith("```"):
+            in_fence = not in_fence
+        elif not in_fence and re.match(r"^#{1,6} ", line):
+            assert not re.search(r"[\u4e00-\u9fff]", line), f"Unexpected CJK in English heading: {en_path}: {line}"
+
+    # Chinese doc has substantial Chinese prose.
+    assert len(re.findall(r"[\u4e00-\u9fff]", zh_text)) >= 50, zh_path
+
+
 @pytest.mark.parametrize("path", PUBLIC_BILINGUAL_DOCS)
 def test_public_explanatory_docs_are_bilingual(path):
     text = (ROOT / path).read_text(encoding="utf-8")
@@ -122,7 +150,15 @@ def test_public_explanatory_docs_are_bilingual(path):
 
 @pytest.mark.parametrize(
     "path",
-    ["README.md", "docs/TROUBLESHOOTING.md", "docs/install-ides.md", "hooks/session_start.py"],
+    [
+        "README.md",
+        "README.zh-CN.md",
+        "docs/TROUBLESHOOTING.md",
+        "docs/TROUBLESHOOTING.zh-CN.md",
+        "docs/install-ides.md",
+        "docs/install-ides.zh-CN.md",
+        "hooks/session_start.py",
+    ],
 )
 def test_public_guidance_has_no_approximate_tool_counts(path):
     text = (ROOT / path).read_text(encoding="utf-8")
