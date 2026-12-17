@@ -685,12 +685,20 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Reads the value of a C variable currently in scope.",
+   "description": "Reads the value of a C variable currently in scope. Optionally set samples > 1 to sample the variable repeatedly over time and return trend statistics (min, max, avg, delta, changed_count).",
    "inputSchema": {
     "properties": {
+     "interval_ms": {
+      "description": "Delay between samples in milliseconds when samples > 1 (default 50, 0..5000).",
+      "type": "integer"
+     },
      "name": {
       "description": "Name of the variable to read.",
       "type": "string"
+     },
+     "samples": {
+      "description": "Number of samples to collect (default 1, max 200). When > 1, returns series and trend statistics.",
+      "type": "integer"
      },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
@@ -887,9 +895,13 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Reconstructs the full crash site after a HardFault: decodes fault registers, unwinds the auto-stacked exception frame from MSP/PSP via EXC_RETURN to recover the true faulting PC, and resolves it to source file:line. Run this when halted in a fault handler.",
+   "description": "Reconstructs the full crash site after a HardFault: decodes fault registers, unwinds the auto-stacked exception frame from MSP/PSP via EXC_RETURN to recover the true faulting PC, resolves it to source file:line, and inspects NVIC active/pending IRQs, SysTick status, and STM32 RCC reset flags (when MCU is known). Run this when halted in a fault handler.",
    "inputSchema": {
     "properties": {
+     "mcu": {
+      "description": "Optional STM32 part/family (e.g. 'STM32F407VG') for RCC reset-flag decoding; defaults to debug profile MCU.",
+      "type": "string"
+     },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
       "type": "string"
