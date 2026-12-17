@@ -21,8 +21,27 @@ def test_success_response_wraps_data_and_next_actions():
     assert response == {
         "ok": True,
         "data": {"value": 42},
-        "suggested_next_actions": ["capture_debug_snapshot"],
+        "suggested_next_actions": ["snapshot(scope=full)"],
     }
+
+
+def test_suggested_next_actions_canonicalizes_and_deduplicates():
+    response = success_response(
+        {"ok": 1},
+        suggested_next_actions=[
+            "start_debug_session(server_type=openocd)",
+            "halt_execution",
+            "execution(action=halt)",
+            "detect_rtos",
+            "flash_and_run",
+        ],
+    )
+    assert response["suggested_next_actions"] == [
+        "session(action=start, server_type=openocd)",
+        "execution(action=halt)",
+        "read_freertos(what=detect)",
+        "flash_and_run",
+    ]
 
 
 def test_success_response_omits_empty_envelope_fields():

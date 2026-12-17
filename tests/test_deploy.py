@@ -97,3 +97,38 @@ def test_deploy_exposes_upgrade_flag(monkeypatch, tmp_path):
 
     assert deploy.main(["--project", str(tmp_path), "--no-rules", "--upgrade"]) == 0
     assert called == {"no_install": False, "upgrade": True}
+
+
+def test_deploy_detects_build_system_and_renders_aligned_rules(tmp_path, monkeypatch):
+    from mcp_server import build as build_mod
+
+    build_dir = tmp_path / "build"
+    build_dir.mkdir()
+    (build_dir / "CMakeCache.txt").write_text("CMAKE_PROJECT_NAME:STATIC=demo\n", encoding="utf-8")
+    (build_dir / "demo.elf").write_bytes(b"\x7fELF")
+
+    monkeypatch.setattr(
+        build_mod,
+        "detect_build_tools",
+        lambda **_: {
+            "cmake": {"available": True, "path": "/usr/bin/cmake"},
+            "arm_none_eabi_gcc": {"available": True, "path": "/usr/bin/arm-none-eabi-gcc"},
+            "uv4": {"available": False, "path": None},
+            "make": {"available": False, "path": None},
+            "ninja": {"available": False, "path": None},
+            "cbuild": {"available": False, "path": None},
+            "pio": {"available": False, "path": None},
+            "cargo": {"available": False, "path": None},
+        },
+    )
+
+    info = deploy.detect_project(str(tmp_path))
+    assert info["build_status"] == "ready"
+    assert "CMake" in info["build_summary"]
+
+    agents_md = deploy.render_agents(info)
+    assert "session(action=start" in agents_md
+    assert "execution(action=halt)" in agents_md
+    assert "flash_and_run(build=true)" in agents_md
+    assert "start_debug_session" not in agents_md
+

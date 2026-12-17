@@ -13,33 +13,33 @@ Drive `stm32-gdb-mcp` as a senior embedded-debug loop:
 
 ## Golden rules / 核心规则
 
-- **Run `self_check` immediately after `start_debug_session`.** It validates byte order,
+- **Run `self_check` immediately after `session(action=start)`.** It validates byte order,
   Cortex-M core, and expected MCU family before later evidence is trusted.
-  / **`start_debug_session` 后立即运行 `self_check`。** 在信任后续证据前先验证字节序、
+  / **`session(action=start)` 后立即运行 `self_check`。** 在信任后续证据前先验证字节序、
   Cortex-M 内核和预期 MCU 系列。
 - **Reads require a HALTED core.** If a read returns `target_unresponsive`, call
-  `halt_execution` first. `run_and_wait` leaves the core running on timeout.
-  / **读取要求内核已暂停。** 遇到 `target_unresponsive` 先调用 `halt_execution`；
-  `run_and_wait` 超时后内核仍在运行。
+  `execution(action=halt)` first. `execution(action=run_and_wait)` leaves the core running on timeout.
+  / **读取要求内核已暂停。** 遇到 `target_unresponsive` 先调用 `execution(action=halt)`；
+  `execution(action=run_and_wait)` 超时后内核仍在运行。
 - **A breakpoint timeout means the path was not reached.** Halt, run `capture_state`,
   inspect `breakpoint(action=list)` and its `hit_count`, then read the gating state.
   Move the breakpoint earlier, drive the required stimulus, or use a condition; do not
   repeat the same wait.
   / **断点超时表示代码路径未到达。** 暂停后执行 `capture_state`，检查断点 `hit_count`
   和门控状态，再前移断点、驱动输入或使用条件断点；不要原样重试。
-- Prefer composites such as `flash_and_run`, `debug_until`, `capture_state`, and
-  `run_for_duration` to reduce round trips. /
+- Prefer composites such as `flash_and_run(build=true)`, `debug_until`, `capture_state`, and
+  `execution(action=run_for_duration)` to reduce round trips. /
   优先使用组合工具，减少 MCP 往返和中间状态。
 - **Writes are guarded.** Option bytes, IWDG, and WWDG are blocked by default.
   Use `write_guard(action=policy)` for explicit access or dry-run simulation, and
   `write_guard(action=audit)` for the record.
   / **写操作受保护。** option bytes、IWDG 和 WWDG 默认禁止；显式放行或模拟时使用
   `write_guard(action=policy)`，审计记录使用 `write_guard(action=audit)`。
-- On `probe_unavailable` or `connection_lost`, use `recover_session`. A `probe_busy`
+- On `probe_unavailable` or `connection_lost`, use `session(action=recover)`. A `probe_busy`
   error means another process owns the probe. `target_unreachable`,
   `debug_auth_required`, and `invalid_target_config` need changed conditions, not an
   identical retry.
-  / 遇到 `probe_unavailable` 或 `connection_lost` 使用 `recover_session`；
+  / 遇到 `probe_unavailable` 或 `connection_lost` 使用 `session(action=recover)`；
   `probe_busy` 表示探针被占用。`target_unreachable`、`debug_auth_required` 和
   `invalid_target_config` 需要改变条件，不能同参重试。
 - **ST-Link SWD is exclusive.** Do not start a second OpenOCD/GDB while a session is
@@ -47,9 +47,9 @@ Drive `stm32-gdb-mcp` as a senior embedded-debug loop:
   and can coexist with SWD.
   / **ST-Link SWD 是独占连接。** 会话活跃时不要启动第二个 OpenOCD/GDB；使用
   `reset_target` 复位。ST-Link 虚拟串口是独立端点，可与 SWD 共存。
-- Follow `suggested_next_actions`. Reach hidden tools with `call`, inspect schemas with
-  `tool_help`, and report an apparent MCP defect with `report_issue`.
-  / 遵循 `suggested_next_actions`；用 `call` 调用隐藏工具、用 `tool_help` 查询 schema，
+- Follow `suggested_next_actions`. Reach hidden tools with `call` / `call_read`, inspect schemas with
+  `tool_help`, and report an apparent MCP defect with `call(tool="report_issue", ...)`.
+  / 遵循 `suggested_next_actions`；用 `call` / `call_read` 调用隐藏工具、用 `tool_help` 查询 schema，
   疑似 MCP 缺陷使用 `report_issue`。
 
 ## Bring-up from ELF / 从 ELF 启动调试
@@ -61,7 +61,7 @@ Use the profile as the single source of truth. A one-round-trip recipe is:
 ```text
 batch(steps=[
   {"tool": "debug_config", "args": {"action": "load", "path": "mcp/board.yaml"}},
-  {"tool": "start_debug_session", "args": {}},
+  {"tool": "session", "args": {"action": "start"}},
   {"tool": "self_check", "args": {}}
 ], stop_on_error=true)
 ```

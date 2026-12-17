@@ -178,6 +178,36 @@ MERGED_AWAY = (
     | {"detect_rtos"}
 )
 
+_CANONICAL_ACTION_MAP: dict[str, tuple[str, str, str]] = {
+    old: (family, disc, choice)
+    for family, (disc, mapping, *_rest) in MERGED.items()
+    for choice, old in mapping.items()
+}
+_CANONICAL_ACTION_MAP["detect_rtos"] = ("read_freertos", "what", "detect")
+
+
+def canonicalize_suggested_action(action: str) -> str:
+    """Rewrite merged-away legacy tool names in suggested_next_actions to their advertised family form."""
+    if not isinstance(action, str):
+        return action
+    text = action.strip()
+    if not text:
+        return action
+    if "(" in text and text.endswith(")"):
+        name, rest = text.split("(", 1)
+        name = name.strip()
+        args = rest[:-1].strip()
+    else:
+        name = text
+        args = ""
+    target = _CANONICAL_ACTION_MAP.get(name)
+    if target is None:
+        return action
+    family, disc, choice = target
+    if args:
+        return f"{family}({disc}={choice}, {args})"
+    return f"{family}({disc}={choice})"
+
 SESSION_PROPERTY = {
     "type": "string",
     "description": "Optional debug-session name. Omit for the default target.",

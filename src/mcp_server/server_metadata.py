@@ -20,34 +20,36 @@ so they skip the approval prompt that call and batch can raise. Netlist, clock, 
 acceptance tools are unlisted unless STM32_GDB_MCP_DESIGN=1; call still runs them. If a tool you
 expect does not exist at all, call mcp_info before guessing which build is serving you. Schemas: tool_help.
 
-Families take a discriminator. breakpoint(action=set|delete|list|watch),
+Families take a discriminator. session(action=start|stop|recover|get|list|close),
+execution(action=continue|halt|run_and_wait|run_for_duration|step),
+breakpoint(action=set|delete|list|watch),
 logging(action=start|stop|get|clear, channel=rtt|swo|uart),
 serial(action=ports|open|close|exchange|send|read),
 expressions(action=assert|capture|compare), debug_profile(action=get|set),
 debug_config(action=load|save|validate), read_registers(what=core|fault|cycle),
 inspect_symbol(what=size|type|address|resolve|functions|variables),
-frame(action=select|source|variables), read_freertos(what=tasks|heap|queue|mutex|current_task),
-snapshot(scope=full|rtos), step(kind=over|into|out|instruction). Old standalone names still work.
+frame(action=select|source|variables), read_freertos(what=detect|tasks|heap|queue|mutex|current_task),
+snapshot(scope=full|rtos). Old standalone names still work.
 
 Workflow:
-1. suggest_server_args(mcu, probe) for OpenOCD -f args. Do not search the disk for .cfg files.
-2. start_debug_session, then self_check before trusting any later read.
-3. debug_config(action=load) or debug_profile(action=set, mcu, elf_path, svd_path).
+1. call_read(tool="suggest_server_args", args={mcu, probe}) for OpenOCD -f args. Do not search the disk for .cfg files.
+2. session(action=start), then self_check before trusting any later read.
+3. debug_config(action=load) or debug_profile(action=set, mcu, elf_path, svd_path, build).
    A successful load is remembered per session and reapplied after this process restarts.
    Unsaved set() edits are not. Nested blocks replace unless merge=true; replace is how a
    stale hub.map entry is removed.
-4. Prefer flash_and_run, debug_until, and capture_state. Crashes: reconstruct_fault_context.
-   Verify with expressions(action=compare) or expressions(action=assert).
-5. Hangs: halt_execution, capture_state, snapshot(scope=rtos), sample_pc.
-   SWO text: setup_swo, then logging(action=start, channel="swo").
+4. Prefer build_firmware(kind="auto", remember=true), flash_and_run(build=true), debug_until, and capture_state.
+   Crashes: reconstruct_fault_context. Verify with expressions(action=compare) or expressions(action=assert).
+5. Hangs: execution(action=halt), capture_state, snapshot(scope=rtos), call_read(tool="sample_pc").
+   SWO text: call(tool="setup_swo"), then logging(action=start, channel="swo").
 
 Rules:
-- Reads require a HALTED core. target_unresponsive means call halt_execution first.
-  run_and_wait leaves the core RUNNING on timeout.
+- Reads require a HALTED core. target_unresponsive means call execution(action=halt) first.
+  execution(action=run_and_wait) leaves the core RUNNING on timeout.
 - A breakpoint TIMEOUT means the path was NOT reached. Do not retry the same wait.
   Halt, capture_state, breakpoint(action=list), then move the breakpoint or drive the precondition.
 - Option bytes, IWDG, and WWDG are blocked until write_guard(action=policy).
-- probe_unavailable or connection_lost: recover_session. Do not hard-kill OpenOCD.
+- probe_unavailable or connection_lost: session(action=recover). Do not hard-kill OpenOCD.
   SWD is exclusive; reset with reset_target. The ST-Link virtual COM port can be read with
   logging(action=start, channel="uart") while SWD is active.
 - Follow suggested_next_actions.
@@ -58,7 +60,7 @@ Rules:
 
 Results are one JSON envelope: {ok, data?, error?, raw_response?, suggested_next_actions?}.
 Empty fields are omitted. Failures include raw GDB/MI records; successes include them only
-when STM32_GDB_MCP_VERBOSE=1. Calls are journaled (get_session). Replay with run_scenario.
+when STM32_GDB_MCP_VERBOSE=1. Calls are journaled (session(action=get)). Replay with run_scenario.
 An MCP bug, not a target bug: report_issue.
 """
 

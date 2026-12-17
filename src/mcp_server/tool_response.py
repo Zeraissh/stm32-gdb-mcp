@@ -52,7 +52,16 @@ def _envelope(ok: bool, data=None, error=None, raw_response=None, suggested_next
     if raw_response is not None:
         response["raw_response"] = raw_response
     if suggested_next_actions:
-        response["suggested_next_actions"] = list(suggested_next_actions)
+        from .tool_surface import canonicalize_suggested_action
+
+        seen: set[str] = set()
+        normalized: list[str] = []
+        for item in suggested_next_actions:
+            canon = canonicalize_suggested_action(item)
+            if canon not in seen:
+                seen.add(canon)
+                normalized.append(canon)
+        response["suggested_next_actions"] = normalized
     if core_state is not None:
         response["core_state"] = core_state
     return response
