@@ -147,29 +147,50 @@ def set_timeouts(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="report_issue",
-    description="Files a GitHub issue about an MCP problem from THIS session — auto-bundling "
-                "the session journal, metrics, and MCP version into a structured report (via "
-                "the gh CLI). Call this when a tool misbehaves or confuses you. Deduplicated "
-                "per session so retries don't spam. Defaults to the stm32-gdb-mcp repo.",
+    description="Records an MCP problem from THIS session — auto-bundling the session journal, "
+                "metrics, and MCP version. Use mode='local' to save a sanitized Markdown note "
+                "offline under ~/.stm32-gdb-mcp/issues/ (no gh CLI or network needed), or "
+                "mode='github' (default) to file a GitHub issue via the gh CLI. Deduplicated per session.",
     inputSchema={
         "type": "object",
         "properties": {
-            "title": {"type": "string", "description": "Short issue title, e.g. '[agent] start_debug_session ignores server_args'."},
+            "title": {"type": "string", "description": "Short issue title, e.g. '[agent] session(action=start) ignores server_args'."},
             "description": {"type": "string", "description": "What you were doing and what went wrong."},
+            "mode": {
+                "type": "string",
+                "enum": ["github", "local"],
+                "description": "Where to record the issue: 'github' (default, via gh CLI) or 'local' (sanitized local Markdown note).",
+            },
+            "tags": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "Optional tags for local issue categorization (e.g. ['build', 'keil', 'ux']).",
+            },
             "env": {"type": "string", "description": "Agent/IDE + model, e.g. 'Cursor / deepseek-v4-pro'."},
-            "repo": {"type": "string", "description": "owner/repo to file under (default the MCP repo)."}
+            "repo": {"type": "string", "description": "owner/repo to file under when mode='github' (default the MCP repo)."}
         },
         "required": ["title", "description"]
     }
 ))
 def report_issue(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+    from ..issue_reporter import save_local_issue
+
     title = arguments["title"]
-    fp = issue_fingerprint(title)
+    mode = (arguments.get("mode") or "github").lower()
+    if mode not in ("github", "local"):
+        return [content_error(
+            f"Unsupported report_issue mode: {mode!r}. Use 'github' or 'local'.",
+            code="invalid_argument",
+        )]
+    fp = f"{mode}:{issue_fingerprint(title)}"
     if fp in ctx.reported_issues:
-        return [content_success({
-            "message": "Already reported this session (deduplicated)",
-            "url": ctx.reported_issues[fp],
-        })]
+        stored = ctx.reported_issues[fp]
+        payload = {"message": "Already reported this session (deduplicated)", "mode": mode}
+        if mode == "local":
+            payload["path"] = stored
+        else:
+            payload["url"] = stored
+        return [content_success(payload)]
     body = build_issue_body(
         description=arguments.get("description"),
         env=arguments.get("env"),
@@ -177,11 +198,20 @@ def report_issue(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         journal=ctx.session_journal.get(limit=25),
         metrics=compute_metrics(ctx.session_journal.get()),
     )
+    if mode == "local":
+        saved = save_local_issue(title, body, tags=arguments.get("tags"))
+        ctx.reported_issues[fp] = saved["path"]
+        return [content_success({
+            "message": "Issue saved locally",
+            "mode": "local",
+            "path": saved["path"],
+            "fingerprint": saved["fingerprint"],
+        })]
     repo = arguments.get("repo") or DEFAULT_REPO
     result = ctx.fns.file_issue(repo, title, body)
     if result["ok"]:
         ctx.reported_issues[fp] = result["url"]
-        return [content_success({"message": "Issue filed", "url": result["url"], "repo": repo})]
+        return [content_success({"message": "Issue filed", "mode": "github", "url": result["url"], "repo": repo})]
     return [content_error(
         f"Could not file the issue automatically: {result['error']}",
         code="issue_filing_failed",

@@ -67,3 +67,67 @@ def file_issue(repo: str, title: str, body: str, runner=None, timeout: int = 20)
     if proc.returncode != 0:
         return {"ok": False, "error": (proc.stderr or "gh issue create failed").strip(), "body": body}
     return {"ok": True, "url": (proc.stdout or "").strip()}
+
+
+def save_local_issue(
+    title: str,
+    body: str,
+    issues_dir: str | os.PathLike[str] | None = None,
+    tags: list[str] | None = None,
+) -> dict:
+    """Save a sanitized Markdown issue note locally without requiring gh CLI or network."""
+    import re
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    from .flight_recorder import default_log_dir, sanitize_text
+
+    target_dir = Path(issues_dir).expanduser().resolve() if issues_dir else (default_log_dir() / "issues")
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    fp = issue_fingerprint(title)
+    now = datetime.now(timezone.utc)
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", (title or "issue").strip().lower()).strip("-")[:40] or "issue"
+    filename = f"{now.strftime('%Y%m%d-%H%M%S')}-{slug}-{fp}.md"
+    path = target_dir / filename
+
+    clean_title = sanitize_text(title).strip() or "Untitled issue"
+    clean_body = sanitize_text(body)
+    clean_tags = [str(t).strip() for t in (tags or []) if str(t).strip()]
+
+    header = [
+        f"# {clean_title}",
+        "",
+        f"- **Recorded at (UTC)**: {now.isoformat()}",
+        f"- **Fingerprint**: `{fp}`",
+    ]
+    if clean_tags:
+        header.append(f"- **Tags**: {', '.join(clean_tags)}")
+    header += ["", clean_body, ""]
+
+    path.write_text("\n".join(header), encoding="utf-8")
+    return {"ok": True, "path": str(path), "fingerprint": fp}
+
+
+def list_local_issues(issues_dir: str | os.PathLike[str] | None = None, limit: int = 20) -> list[dict]:
+    """List recently saved local issue notes, newest first."""
+    from pathlib import Path
+
+    from .flight_recorder import default_log_dir
+
+    target_dir = Path(issues_dir).expanduser().resolve() if issues_dir else (default_log_dir() / "issues")
+    if not target_dir.is_dir():
+        return []
+    files = sorted(target_dir.glob("*.md"), key=lambda p: p.name, reverse=True)
+    items: list[dict] = []
+    for path in files[: max(0, limit)]:
+        title = path.stem
+        try:
+            first_line = path.read_text(encoding="utf-8", errors="replace").splitlines()[0].strip()
+            if first_line.startswith("# "):
+                title = first_line[2:].strip() or title
+        except (OSError, IndexError):
+            pass
+        items.append({"title": title, "file": path.name, "path": str(path)})
+    return items
+

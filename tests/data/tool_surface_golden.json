@@ -1127,7 +1127,7 @@
     "openWorldHint": true,
     "readOnlyHint": false
    },
-   "description": "Files a GitHub issue about an MCP problem from THIS session \u2014 auto-bundling the session journal, metrics, and MCP version into a structured report (via the gh CLI). Call this when a tool misbehaves or confuses you. Deduplicated per session so retries don't spam. Defaults to the stm32-gdb-mcp repo.",
+   "description": "Records an MCP problem from THIS session \u2014 auto-bundling the session journal, metrics, and MCP version. Use mode='local' to save a sanitized Markdown note offline under ~/.stm32-gdb-mcp/issues/ (no gh CLI or network needed), or mode='github' (default) to file a GitHub issue via the gh CLI. Deduplicated per session.",
    "inputSchema": {
     "properties": {
      "description": {
@@ -1138,16 +1138,31 @@
       "description": "Agent/IDE + model, e.g. 'Cursor / deepseek-v4-pro'.",
       "type": "string"
      },
+     "mode": {
+      "description": "Where to record the issue: 'github' (default, via gh CLI) or 'local' (sanitized local Markdown note).",
+      "enum": [
+       "github",
+       "local"
+      ],
+      "type": "string"
+     },
      "repo": {
-      "description": "owner/repo to file under (default the MCP repo).",
+      "description": "owner/repo to file under when mode='github' (default the MCP repo).",
       "type": "string"
      },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
       "type": "string"
      },
+     "tags": {
+      "description": "Optional tags for local issue categorization (e.g. ['build', 'keil', 'ux']).",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
      "title": {
-      "description": "Short issue title, e.g. '[agent] start_debug_session ignores server_args'.",
+      "description": "Short issue title, e.g. '[agent] session(action=start) ignores server_args'.",
       "type": "string"
      }
     },

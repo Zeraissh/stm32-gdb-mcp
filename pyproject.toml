@@ -63,6 +63,7 @@ stm32-gdb-mcp = "mcp_server.server:cli_main"
 stm32-gdb-mcp-check-env = "mcp_server.env_check:main"
 stm32-gdb-mcp-install = "mcp_server.install_mcp:main"
 stm32-gdb-mcp-deploy = "mcp_server.deploy:main"
+stm32-gdb-mcp-digest = "mcp_server.flight_recorder:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
