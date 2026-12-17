@@ -28,6 +28,7 @@ def _uniform_byte(hex_contents: str | None) -> int | None:
 _BUILD_CONFIG_KEYS = (
     "kind",
     "project",
+    "source_dir",
     "build_dir",
     "directory",
     "preset",
@@ -47,48 +48,12 @@ def _merge_build_args(base: dict, overrides: dict) -> dict:
     return merged
 
 
-@register(Tool(
-    name="build_firmware",
-    description="Builds firmware with Keil uVision (UV4), CMake, make, CMSIS-Toolbox (cbuild), "
-                "PlatformIO, Cargo, or a custom command, so the AI can rebuild after a fix. "
-                "When kind is omitted or 'auto', reuses debug_profile.build if saved, or "
-                "auto-detects the project's build system against tools installed on this host "
-                "(returning build_choice_required with candidates when multiple runnable options "
-                "exist). Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf.",
-    inputSchema={
-        "type": "object",
-        "properties": {
-            "kind": {
-                "type": "string",
-                "enum": ["auto", "keil", "cmake", "make", "cbuild", "platformio", "cargo", "custom"],
-                "description": "Toolchain to build with (defaults to 'auto': uses saved profile build or auto-detects).",
-            },
-            "project_root": {
-                "type": "string",
-                "description": "auto: project directory to scan for build files (defaults to debug_profile.project_root).",
-            },
-            "project": {"type": "string", "description": "keil/cbuild: path to .uvprojx/.uvproj or .csolution.yml."},
-            "rebuild": {"type": "boolean", "description": "Clean/full rebuild (keil -r, cmake --clean-first, cbuild --rebuild)."},
-            "uv4_path": {"type": "string", "description": "keil: path to UV4.exe (auto-detected if omitted)."},
-            "build_dir": {"type": "string", "description": "cmake: the configured build directory."},
-            "preset": {"type": "string", "description": "cmake: build preset name from CMakePresets.json."},
-            "directory": {"type": "string", "description": "make/platformio: directory containing Makefile or platformio.ini."},
-            "target": {"type": "string", "description": "Keil/CMake/make target, cbuild context, PlatformIO env, or Cargo bin."},
-            "config": {"type": "string", "description": "cmake/cargo: build config, e.g. Debug/Release."},
-            "command": {"type": "array", "items": {"type": "string"}, "description": "custom: full argv to run."},
-            "cwd": {"type": "string", "description": "Working directory for the build."},
-            "timeout_sec": {"type": "number", "description": "Max build seconds (default 600)."},
-            "remember": {
-                "type": "boolean",
-                "description": "When true and the build succeeds, save the resolved build settings to debug_profile.build for future auto builds.",
-            },
-        },
-    }
-))
-def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+def _execute_build(ctx: ToolContext, arguments: dict) -> tuple[bool, dict, list[TextContent] | None]:
+    """Resolve and execute a firmware build. Returns (ok, payload, error_response)."""
     profile = ctx.debug_profile.get()
     stored_build = profile.get("build") if isinstance(profile.get("build"), dict) else {}
     requested_kind = (arguments.get("kind") or "auto").lower()
+    configure = bool(arguments.get("configure", False))
 
     resolution_source = "explicit"
     if requested_kind == "auto":
@@ -100,12 +65,13 @@ def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         else:
             scan_root = arguments.get("project_root") or profile.get("project_root")
             if not scan_root:
-                return [content_error(
+                err = [content_error(
                     "No build configuration is saved in debug_profile and no project_root was provided for auto-detection. "
                     "Pass project_root, pass an explicit kind, or save a build config via debug_profile(action='set').",
                     code="build_not_available",
                     suggested_next_actions=["inspect_project", "debug_profile"],
                 )]
+                return False, {}, err
             discovery = build_mod.discover_build_candidates(scan_root)
             status = discovery["selection_status"]
             if status == "ready" and discovery["recommended"]:
@@ -114,22 +80,44 @@ def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
                     {k: v for k, v in arguments.items() if k != "kind"},
                 )
                 resolution_source = "auto"
+            elif status == "unavailable" and configure:
+                unconfigured_cmake = [
+                    c for c in discovery["candidates"]
+                    if c["kind"] == "cmake" and not c.get("configured", True) and not c.get("missing_tools")
+                ]
+                if len(unconfigured_cmake) == 1:
+                    resolved = _merge_build_args(
+                        unconfigured_cmake[0]["build_args"],
+                        {k: v for k, v in arguments.items() if k != "kind"},
+                    )
+                    resolution_source = "auto"
+                else:
+                    err = [content_error(
+                        "No runnable firmware build configuration is available on this host. "
+                        "Install the missing toolchain or call build_firmware with kind='custom' and an explicit command.",
+                        code="build_not_available",
+                        raw_response=discovery,
+                        suggested_next_actions=["inspect_project", "build_firmware"],
+                    )]
+                    return False, {}, err
             elif status == "ambiguous":
-                return [content_error(
+                err = [content_error(
                     "Multiple runnable firmware build configurations were detected. Ask the user which one to use, "
                     "then call build_firmware with the chosen build_args (pass remember=true to save it for future builds).",
                     code="build_choice_required",
                     raw_response=discovery,
                     suggested_next_actions=["build_firmware", "debug_profile"],
                 )]
+                return False, {}, err
             else:
-                return [content_error(
+                err = [content_error(
                     "No runnable firmware build configuration is available on this host. "
                     "Install the missing toolchain or call build_firmware with kind='custom' and an explicit command.",
                     code="build_not_available",
                     raw_response=discovery,
                     suggested_next_actions=["inspect_project", "build_firmware"],
                 )]
+                return False, {}, err
     else:
         base = stored_build if (stored_build.get("kind") or "").lower() == requested_kind else {}
         resolved = _merge_build_args(base, arguments)
@@ -149,6 +137,45 @@ def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     timeout_sec = arguments.get("timeout_sec")
     if timeout_sec is None:
         timeout_sec = stored_build.get("timeout_sec", 600) if resolution_source == "profile" else 600
+
+    configure_command = None
+    if kind == "cmake" and configure:
+        build_dir = resolved.get("build_dir")
+        preset = resolved.get("preset")
+        needs_configure = bool(preset) or (
+            isinstance(build_dir, str)
+            and bool(build_dir)
+            and not os.path.isfile(os.path.join(build_dir, "CMakeCache.txt"))
+        )
+        if needs_configure:
+            source_dir = resolved.get("source_dir") or arguments.get("project_root") or profile.get("project_root")
+            configure_command = build_mod.resolve_cmake_configure_command(
+                source_dir=source_dir,
+                build_dir=build_dir,
+                preset=preset,
+            )
+            cfg_result = build_mod.run_build(
+                configure_command, timeout=timeout_sec, cwd=resolved.get("cwd")
+            )
+            if cfg_result["returncode"] != 0:
+                diag = build_mod.parse_build_diagnostics(cfg_result["output"])
+                payload = {
+                    "kind": kind,
+                    "resolution_source": resolution_source,
+                    "configure_command": configure_command,
+                    "command": configure_command,
+                    "returncode": cfg_result["returncode"],
+                    "success": False,
+                    "log_tail": cfg_result["output"][-4000:],
+                    **diag,
+                }
+                err = [content_error(
+                    f"CMake configure failed (exit {cfg_result['returncode']})",
+                    code="build_failed",
+                    raw_response=payload,
+                    suggested_next_actions=["inspect_project", "build_firmware"],
+                )]
+                return False, payload, err
 
     cmd = build_mod.resolve_build_command(
         kind,
@@ -171,6 +198,7 @@ def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     built_target = build_mod.parse_keil_built_target(result["output"]) if kind == "keil" else None
     requested_target = resolved.get("target")
     target_mismatch = bool(requested_target and built_target and requested_target != built_target)
+    diag = build_mod.parse_build_diagnostics(result["output"])
 
     artifact_path = None
     if success and not target_mismatch:
@@ -204,27 +232,83 @@ def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         "requested_target": requested_target,
         "built_target": built_target,
         "target_mismatch": target_mismatch,
+        **diag,
     }
+    if configure_command:
+        payload["configure_command"] = configure_command
     if artifact_path:
         payload["artifact_path"] = artifact_path
     if remembered:
         payload["remembered"] = True
 
     if not success:
-        return [content_error(
+        err = [content_error(
             f"Build failed (exit {result['returncode']})",
             code="build_failed",
             raw_response=payload,
             suggested_next_actions=["get_session"],
         )]
+        return False, payload, err
     if target_mismatch:
         payload["success"] = False
-        return [content_error(
+        err = [content_error(
             f"Keil built target '{built_target}', not requested target '{requested_target}'.",
             code="build_target_mismatch",
             raw_response=payload,
             suggested_next_actions=["inspect_project", "build_firmware"],
         )]
+        return False, payload, err
+    return True, payload, None
+
+
+@register(Tool(
+    name="build_firmware",
+    description="Builds firmware with Keil uVision (UV4), CMake, make, CMSIS-Toolbox (cbuild), "
+                "PlatformIO, Cargo, or a custom command, so the AI can rebuild after a fix. "
+                "When kind is omitted or 'auto', reuses debug_profile.build if saved, or "
+                "auto-detects the project's build system against tools installed on this host "
+                "(returning build_choice_required with candidates when multiple runnable options "
+                "exist). Returns structured compiler diagnostics alongside the build log tail. "
+                "Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf.",
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "kind": {
+                "type": "string",
+                "enum": ["auto", "keil", "cmake", "make", "cbuild", "platformio", "cargo", "custom"],
+                "description": "Toolchain to build with (defaults to 'auto': uses saved profile build or auto-detects).",
+            },
+            "project_root": {
+                "type": "string",
+                "description": "auto: project directory to scan for build files (defaults to debug_profile.project_root).",
+            },
+            "project": {"type": "string", "description": "keil/cbuild: path to .uvprojx/.uvproj or .csolution.yml."},
+            "source_dir": {"type": "string", "description": "cmake: source directory containing CMakeLists.txt when configure=true."},
+            "rebuild": {"type": "boolean", "description": "Clean/full rebuild (keil -r, cmake --clean-first, cbuild --rebuild)."},
+            "configure": {
+                "type": "boolean",
+                "description": "cmake: run cmake configure (-S/-B or --preset) before building when CMakeCache.txt is missing.",
+            },
+            "uv4_path": {"type": "string", "description": "keil: path to UV4.exe (auto-detected if omitted)."},
+            "build_dir": {"type": "string", "description": "cmake: the configured build directory."},
+            "preset": {"type": "string", "description": "cmake: build preset name from CMakePresets.json."},
+            "directory": {"type": "string", "description": "make/platformio: directory containing Makefile or platformio.ini."},
+            "target": {"type": "string", "description": "Keil/CMake/make target, cbuild context, PlatformIO env, or Cargo bin."},
+            "config": {"type": "string", "description": "cmake/cargo: build config, e.g. Debug/Release."},
+            "command": {"type": "array", "items": {"type": "string"}, "description": "custom: full argv to run."},
+            "cwd": {"type": "string", "description": "Working directory for the build."},
+            "timeout_sec": {"type": "number", "description": "Max build seconds (default 600)."},
+            "remember": {
+                "type": "boolean",
+                "description": "When true and the build succeeds, save the resolved build settings to debug_profile.build for future auto builds.",
+            },
+        },
+    }
+))
+def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+    ok, payload, err = _execute_build(ctx, arguments)
+    if not ok and err is not None:
+        return err
     return [content_success(payload, suggested_next_actions=["flash_firmware", "flash_and_run"])]
 
 
@@ -544,18 +628,29 @@ def _bin_symbol_path(file_path: str, arguments: dict, profile: dict) -> str | No
 
 @register(Tool(
     name="flash_and_run",
-    description="One-call bring-up: flash an ELF (loads symbols) or a .bin (programs it "
-                "at address, default 0x08000000, then loads symbols from symbols or the "
-                "profile elf_path), reset-halt, set a temporary breakpoint at an entry "
-                "point (default 'main'), run to it, and return the decoded stop context. "
-                "With hub_channel (or usb_location) and no session running, it starts one "
-                "pinned to that probe first -- so 'flash the firmware on channel 4' is "
-                "this single call, on a bench with several probes, without disconnecting "
-                "any of the others.",
+    description="One-call bring-up: optionally build firmware first (build=true), then flash an "
+                "ELF (loads symbols) or a .bin (programs it at address, default 0x08000000, "
+                "then loads symbols from symbols or the profile elf_path), reset-halt, set a "
+                "temporary breakpoint at an entry point (default 'main'), run to it, and return "
+                "the decoded stop context. With hub_channel (or usb_location) and no session "
+                "running, it starts one pinned to that probe first -- so 'flash the firmware on "
+                "channel 4' is this single call, on a bench with several probes, without "
+                "disconnecting any of the others.",
     inputSchema={
         "type": "object",
         "properties": {
-            "file_path": {"type": "string", "description": "Path to the ELF/AXF, or a raw .bin."},
+            "file_path": {
+                "type": "string",
+                "description": "Path to the ELF/AXF, or a raw .bin. Optional when build=true (uses built artifact_path) or debug_profile.elf_path is set.",
+            },
+            "build": {
+                "type": "boolean",
+                "description": "When true, run build_firmware first and flash the resulting artifact (aborts without flashing if build fails).",
+            },
+            "build_args": {
+                "type": "object",
+                "description": "Optional overrides forwarded to build_firmware when build=true (e.g. kind, rebuild, target, configure).",
+            },
             "address": {"type": "string", "description": "Load address for a .bin (default 0x08000000). Ignored for ELF/AXF."},
             "symbols": {"type": "string", "description": "ELF/AXF whose symbols to load after a BIN program. Defaults to the profile elf_path."},
             "run_to": {"type": "string", "description": "Entry point to stop at (default 'main')."},
@@ -568,12 +663,32 @@ def _bin_symbol_path(file_path: str, arguments: dict, profile: dict) -> str | No
                 "Same, but naming the USB position directly, e.g. '1-1.4'."},
             "mcu": {"type": "string", "description":
                 "Passed through when this call starts the session; falls back to the profile."}
-        },
-        "required": ["file_path"]
+        }
     }
 ))
 def flash_and_run(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     profile = ctx.debug_profile.get()
+    build_payload = None
+    if arguments.get("build"):
+        raw_build_args = arguments.get("build_args")
+        build_args = dict(raw_build_args) if isinstance(raw_build_args, dict) else {}
+        ok, build_payload, build_err = _execute_build(ctx, build_args)
+        if not ok and build_err is not None:
+            return build_err
+        profile = ctx.debug_profile.get()
+
+    file_path = (
+        arguments.get("file_path")
+        or (build_payload.get("artifact_path") if isinstance(build_payload, dict) else None)
+        or profile.get("elf_path")
+    )
+    if not file_path:
+        return [content_error(
+            "flash_and_run requires file_path (or set debug_profile.elf_path / build=true with a discoverable ELF/AXF artifact).",
+            code="invalid_argument",
+            suggested_next_actions=["inspect_project", "build_firmware"],
+        )]
+
     # "Flash the new firmware on CH4" should be ONE call. Without this it is two --
     # start_debug_session, then flash -- and on a multi-probe bench it used to be
     # four, because the session could not say which probe it wanted and the bench
@@ -596,7 +711,6 @@ def flash_and_run(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         strategy=reset_config.get("strategy"),
         command=reset_config.get("command"),
     )
-    file_path = arguments["file_path"]
     try:
         address = parse_load_address(arguments.get("address")) if is_raw_bin(file_path) else None
     except ValueError as exc:
@@ -620,6 +734,8 @@ def flash_and_run(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         )]
     if started:
         result["session"] = started
+    if build_payload is not None:
+        result["build"] = build_payload
     return [content_success(result, suggested_next_actions=["capture_state", "debug_until"])]
 
 

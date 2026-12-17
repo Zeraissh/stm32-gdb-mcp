@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__ as MODULE_VERSION
+from .build import detect_build_tools
 
 SERVER_NAME = "stm32-gdb-mcp"
 CONSOLE_SCRIPTS = (
@@ -160,6 +161,12 @@ def environment_report() -> dict:
             "install_commands": install_commands(info, platform),
         }
     available = [key for key, value in backends.items() if value["found"]]
+    raw_build_tools = detect_build_tools(which=_which)
+    build_tools = {
+        key: {"found": bool(info["available"]), "path": info["path"]}
+        for key, info in raw_build_tools.items()
+    }
+    available_build_tools = [key for key, value in build_tools.items() if value["found"]]
     return {
         "ready": bool(gdb_path and available),
         "platform": platform,
@@ -172,6 +179,8 @@ def environment_report() -> dict:
         },
         "backends": backends,
         "available_backends": available,
+        "build_tools": build_tools,
+        "available_build_tools": available_build_tools,
         "installation": installation_report(),
     }
 
@@ -196,6 +205,13 @@ def check_env(json_output: bool = False) -> bool:
         status = "OK" if backend["found"] else "OPTIONAL"
         detail = f"found at: {backend['path']}" if backend["found"] else "not found"
         print(f"[{status}] {backend['name']} ({backend['executable']}): {detail}")
+
+    print("-" * 60)
+    print(" Build toolchains (optional, used by build_firmware):")
+    for tool_name, info in report["build_tools"].items():
+        status = "OK" if info["found"] else "OPTIONAL"
+        detail = f"found at: {info['path']}" if info["found"] else "not found"
+        print(f"[{status}] {tool_name}: {detail}")
 
     installation = report["installation"]
     installed = installation["distribution_version"] or "not installed"

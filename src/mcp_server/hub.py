@@ -457,12 +457,13 @@ class HubManager:
         with self._lock:
             self._link_lost = True
 
-    def _disconnect_locked(self) -> None:
+    def _disconnect_locked(self) -> threading.Timer | None:
         # Cancel first: a timer left running past a disconnect is a thread that
         # wakes up holding nothing, and on shutdown it would keep the process alive
         # for its remaining delay.
-        if self._idle_timer is not None:
-            self._idle_timer.cancel()
+        cancelled_timer = self._idle_timer
+        if cancelled_timer is not None:
+            cancelled_timer.cancel()
             self._idle_timer = None
         hub, self._hub = self._hub, None
         self._channels = ()
@@ -473,6 +474,7 @@ class HubManager:
                 hub.disconnect()
             except Exception:  # noqa: BLE001 - teardown must not raise
                 pass
+        return cancelled_timer
 
     def close(self, restore_power: bool = True, restore_data: bool = True) -> dict:
         """Disconnect, putting back whatever this process changed.
@@ -491,6 +493,7 @@ class HubManager:
         """
         restored: list[int] = []
         reconnected: list[int] = []
+        cancelled_timer: threading.Timer | None = None
         with self._lock:
             if self._hub is not None and restore_power and self._we_turned_off:
                 for channel in sorted(self._we_turned_off):
@@ -508,7 +511,9 @@ class HubManager:
                         pass
             self._we_turned_off.clear()
             self._we_disconnected.clear()
-            self._disconnect_locked()
+            cancelled_timer = self._disconnect_locked()
+        if cancelled_timer is not None and cancelled_timer is not threading.current_thread():
+            cancelled_timer.join(timeout=1.0)
         return {"restored_channels": restored, "reconnected_channels": reconnected}
 
     # --------------------------------------------------------------- channels

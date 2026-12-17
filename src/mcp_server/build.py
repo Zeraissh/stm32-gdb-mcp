@@ -284,6 +284,7 @@ def discover_build_candidates(
             "warnings": [] if gcc_avail else ["arm-none-eabi-gcc not found on PATH"],
             "build_args": {
                 "kind": "cmake",
+                "source_dir": str(top_cmake.parent),
                 "build_dir": str(top_cmake.parent / "build"),
             },
         })
@@ -514,6 +515,134 @@ def parse_keil_built_target(output: str) -> str | None:
     """Extract the target UV4 reports it actually built."""
     match = re.search(r"(?:Build|Rebuild) target '([^']+)'", output or "")
     return match.group(1) if match else None
+
+
+def resolve_cmake_configure_command(
+    source_dir: str | None = None,
+    build_dir: str | None = None,
+    preset: str | None = None,
+) -> list[str]:
+    """Construct the CMake configure argv for unconfigured CMake projects."""
+    if preset:
+        return ["cmake", "--preset", preset]
+    if not source_dir or not build_dir:
+        raise ValueError("cmake configure requires 'preset' or both 'source_dir' and 'build_dir'")
+    return ["cmake", "-S", source_dir, "-B", build_dir]
+
+
+# GCC / ArmClang / Clang: path/file.c:42:13: error: expected ';' before '}' token
+_GCC_DIAG_RE = re.compile(
+    r"^(?P<file>(?:[A-Za-z]:)?[^:\r\n]+?):(?P<line>\d+)(?::(?P<col>\d+))?:\s*"
+    r"(?P<severity>fatal error|error|warning):\s*(?P<message>.+?)\s*$"
+)
+# Keil ArmCC (UV4): ..\Core\Src\main.c(42): error:  #65: expected a ";"
+_KEIL_DIAG_RE = re.compile(
+    r"^(?P<file>[^(\r\n]+?)\((?P<line>\d+)\):\s*"
+    r"(?P<severity>error|warning):\s*(?:#(?P<code>\d+(?:-[A-Z])?):\s*)?(?P<message>.+?)\s*$",
+    re.IGNORECASE,
+)
+# Keil armlink: .\Objects\app.axf: Error: L6218E: Undefined symbol foo (referred from main.o).
+_KEIL_LINK_RE = re.compile(
+    r"^(?:(?P<file>[^:\r\n]+?):\s*)?(?P<severity>Error|Warning):\s*(?P<code>L\d+[EW]):\s*(?P<message>.+?)\s*$"
+)
+# GNU ld undefined reference: main.c:12: undefined reference to `foo'
+_LD_UNDEF_RE = re.compile(
+    r"^(?P<file>(?:[A-Za-z]:)?[^:\r\n]+?):(?P<line>\d+):\s*(?P<message>undefined reference to .+?)\s*$"
+)
+# CMake Error at CMakeLists.txt:15 (target_link_libraries):
+_CMAKE_DIAG_RE = re.compile(
+    r"^CMake\s+(?P<severity>Error|Warning)(?:\s+\([^)]+\))?\s+at\s+(?P<file>[^:\r\n]+?):(?P<line>\d+)(?:\s+\([^)]*\))?:\s*(?P<message>.*)\s*$"
+)
+
+
+def parse_build_diagnostics(output: str, max_items: int = 50) -> dict[str, Any]:
+    """Parse structured compiler/linker/CMake errors and warnings from build output."""
+    diagnostics: list[dict[str, Any]] = []
+    seen: set[tuple[str, str | None, int | None, int | None, str]] = set()
+    error_count = 0
+    warning_count = 0
+
+    lines = (output or "").splitlines()
+    for idx, raw_line in enumerate(lines):
+        line = raw_line.strip()
+        if not line:
+            continue
+
+        entry: dict[str, Any] | None = None
+
+        m = _GCC_DIAG_RE.match(line)
+        if m:
+            sev = "error" if "error" in m.group("severity").lower() else "warning"
+            entry = {
+                "file": m.group("file").strip(),
+                "line": int(m.group("line")),
+                "col": int(m.group("col")) if m.group("col") else None,
+                "severity": sev,
+                "message": m.group("message").strip(),
+            }
+        elif (m := _KEIL_DIAG_RE.match(line)):
+            sev = m.group("severity").lower()
+            entry = {
+                "file": m.group("file").strip(),
+                "line": int(m.group("line")),
+                "col": None,
+                "severity": sev,
+                "message": m.group("message").strip(),
+            }
+            if m.group("code"):
+                entry["code"] = f"#{m.group('code')}"
+        elif (m := _KEIL_LINK_RE.match(line)):
+            sev = m.group("severity").lower()
+            entry = {
+                "file": m.group("file").strip() if m.group("file") else None,
+                "line": None,
+                "col": None,
+                "severity": sev,
+                "code": m.group("code"),
+                "message": m.group("message").strip(),
+            }
+        elif (m := _LD_UNDEF_RE.match(line)):
+            entry = {
+                "file": m.group("file").strip(),
+                "line": int(m.group("line")),
+                "col": None,
+                "severity": "error",
+                "message": m.group("message").strip(),
+            }
+        elif (m := _CMAKE_DIAG_RE.match(line)):
+            sev = m.group("severity").lower()
+            msg = m.group("message").strip()
+            if not msg and idx + 1 < len(lines):
+                msg = lines[idx + 1].strip()
+            entry = {
+                "file": m.group("file").strip(),
+                "line": int(m.group("line")),
+                "col": None,
+                "severity": sev,
+                "message": msg or "CMake error",
+            }
+
+        if entry is None:
+            continue
+
+        key = (entry["severity"], entry.get("file"), entry.get("line"), entry.get("col"), entry["message"])
+        if key in seen:
+            continue
+        seen.add(key)
+
+        if entry["severity"] == "error":
+            error_count += 1
+        else:
+            warning_count += 1
+
+        if len(diagnostics) < max_items:
+            diagnostics.append({k: v for k, v in entry.items() if v is not None})
+
+    return {
+        "diagnostics": diagnostics,
+        "error_count": error_count,
+        "warning_count": warning_count,
+    }
 
 
 def find_latest_artifact(search_roots: list[str], modified_after: float | None = None) -> str | None:

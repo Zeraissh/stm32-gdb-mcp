@@ -472,7 +472,7 @@
     "openWorldHint": true,
     "readOnlyHint": false
    },
-   "description": "Builds firmware with Keil uVision (UV4), CMake, make, CMSIS-Toolbox (cbuild), PlatformIO, Cargo, or a custom command, so the AI can rebuild after a fix. When kind is omitted or 'auto', reuses debug_profile.build if saved, or auto-detects the project's build system against tools installed on this host (returning build_choice_required with candidates when multiple runnable options exist). Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf.",
+   "description": "Builds firmware with Keil uVision (UV4), CMake, make, CMSIS-Toolbox (cbuild), PlatformIO, Cargo, or a custom command, so the AI can rebuild after a fix. When kind is omitted or 'auto', reuses debug_profile.build if saved, or auto-detects the project's build system against tools installed on this host (returning build_choice_required with candidates when multiple runnable options exist). Returns structured compiler diagnostics alongside the build log tail. Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf.",
    "inputSchema": {
     "properties": {
      "build_dir": {
@@ -489,6 +489,10 @@
      "config": {
       "description": "cmake/cargo: build config, e.g. Debug/Release.",
       "type": "string"
+     },
+     "configure": {
+      "description": "cmake: run cmake configure (-S/-B or --preset) before building when CMakeCache.txt is missing.",
+      "type": "boolean"
      },
      "cwd": {
       "description": "Working directory for the build.",
@@ -534,6 +538,10 @@
      },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
+      "type": "string"
+     },
+     "source_dir": {
+      "description": "cmake: source directory containing CMakeLists.txt when configure=true.",
       "type": "string"
      },
      "target": {
@@ -777,15 +785,23 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "One-call bring-up: flash an ELF (loads symbols) or a .bin (programs it at address, default 0x08000000, then loads symbols from symbols or the profile elf_path), reset-halt, set a temporary breakpoint at an entry point (default 'main'), run to it, and return the decoded stop context. With hub_channel (or usb_location) and no session running, it starts one pinned to that probe first -- so 'flash the firmware on channel 4' is this single call, on a bench with several probes, without disconnecting any of the others.",
+   "description": "One-call bring-up: optionally build firmware first (build=true), then flash an ELF (loads symbols) or a .bin (programs it at address, default 0x08000000, then loads symbols from symbols or the profile elf_path), reset-halt, set a temporary breakpoint at an entry point (default 'main'), run to it, and return the decoded stop context. With hub_channel (or usb_location) and no session running, it starts one pinned to that probe first -- so 'flash the firmware on channel 4' is this single call, on a bench with several probes, without disconnecting any of the others.",
    "inputSchema": {
     "properties": {
      "address": {
       "description": "Load address for a .bin (default 0x08000000). Ignored for ELF/AXF.",
       "type": "string"
      },
+     "build": {
+      "description": "When true, run build_firmware first and flash the resulting artifact (aborts without flashing if build fails).",
+      "type": "boolean"
+     },
+     "build_args": {
+      "description": "Optional overrides forwarded to build_firmware when build=true (e.g. kind, rebuild, target, configure).",
+      "type": "object"
+     },
      "file_path": {
-      "description": "Path to the ELF/AXF, or a raw .bin.",
+      "description": "Path to the ELF/AXF, or a raw .bin. Optional when build=true (uses built artifact_path) or debug_profile.elf_path is set.",
       "type": "string"
      },
      "hub_channel": {
@@ -817,9 +833,6 @@
       "type": "string"
      }
     },
-    "required": [
-     "file_path"
-    ],
     "type": "object"
    },
    "name": "flash_and_run"
