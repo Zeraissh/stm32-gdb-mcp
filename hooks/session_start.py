@@ -16,7 +16,7 @@ BANNER = (
     "Drives GDB + OpenOCD/ST-Link/J-Link on real hardware.\n"
     "- Skills: `stm32-debug` (the observe→orient→hypothesize→act→verify debug loop) and "
     "`stm32-instrument` (write-time SWO/ITM trace) — invoke them for embedded work.\n"
-    "- Golden rule: run `self_check` immediately after `start_debug_session`; reads need a "
+    "- Golden rule: run `self_check` immediately after `session(action=start)`; reads need a "
     "halted core; a breakpoint TIMEOUT means the path wasn't reached (don't just retry). "
     "Multi-board: pass session=\"name\"."
 )

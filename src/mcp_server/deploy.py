@@ -97,17 +97,34 @@ def detect_project(project: str) -> dict:
         info["elf_candidates"] = elf_candidates
     if len(elf_candidates) == 1:
         info["elf"] = elf_candidates[0]
+
+    build_info = inspected.get("build")
+    if isinstance(build_info, dict):
+        status = build_info.get("selection_status")
+        if status == "ready" and isinstance(build_info.get("recommended"), dict):
+            info["build_summary"] = build_info["recommended"].get("label")
+            info["build_status"] = "ready"
+        elif status == "ambiguous":
+            labels = [c.get("label") for c in build_info.get("candidates", []) if c.get("available") and c.get("label")]
+            if labels:
+                info["build_candidates"] = labels
+                info["build_status"] = "ambiguous"
+        elif status == "unavailable":
+            missing = sorted({t for c in build_info.get("candidates", []) for t in c.get("missing_tools", [])})
+            if missing:
+                info["build_missing_tools"] = missing
+                info["build_status"] = "unavailable"
     return info
 
 
 def render_agents(info: dict) -> str:
     mcu = info.get("mcu", "your STM32")
     if info.get("debug_config"):
-        start = f'`debug_config(action=load, path="{info["debug_config"]}")`'
+        start = f'`debug_config(action=load, path="{info["debug_config"]}")` -> `session(action=start)`'
     elif info.get("server_args"):
-        start = f'`start_debug_session(server_type="openocd", server_args={info["server_args"]})`'
+        start = f'`session(action=start, server_type="openocd", server_args={info["server_args"]})`'
     else:
-        start = "`start_debug_session(...)`"
+        start = "`session(action=start, ...)`"
     if info.get("elf"):
         elf = f"\n- ELF: `{info['elf']}` (load symbols / flash from here)."
     elif info.get("elf_candidates"):
@@ -115,6 +132,22 @@ def render_agents(info: dict) -> str:
         elf = f"\n- ELF candidates: {candidates}. Select the intended image explicitly."
     else:
         elf = ""
+    if info.get("build_summary"):
+        build_line = (
+            f"\n- Build: {info['build_summary']}. Use `build_firmware(remember=true)` or "
+            "`flash_and_run(build=true)` for one-call build + flash."
+        )
+    elif info.get("build_candidates"):
+        choices = ", ".join(info["build_candidates"])
+        build_line = (
+            f"\n- Build candidates: {choices}. Choose one explicitly via "
+            "`build_firmware(..., remember=true)`."
+        )
+    elif info.get("build_missing_tools"):
+        missing = ", ".join(info["build_missing_tools"])
+        build_line = f"\n- Build tools missing on this host: {missing} (install them or pass `kind=\"custom\"`)."
+    else:
+        build_line = ""
     return f"""# Agent guide - {mcu} hardware debugging (stm32-gdb-mcp)
 
 Debug this firmware on real hardware through the **`stm32-gdb-mcp`** MCP server. Loop:
@@ -122,27 +155,27 @@ observe -> orient (symbolize) -> hypothesize -> act safely -> verify.
 
 ## This target
 - MCU: {mcu}. Probe: ST-Link/SWD. Server: OpenOCD.
-- Start: {start} -> `start_debug_session` -> **`self_check`** immediately.{elf}
-- For `printf`/profiling clock, confirm `SystemCoreClock`, then `setup_swo(hclk_hz=<HCLK>)`.
+- Start: {start} -> **`self_check`** immediately.{elf}{build_line}
+- For `printf`/profiling clock, confirm `SystemCoreClock`, then `call(tool="setup_swo", args={{"hclk_hz": <HCLK>}})`.
 
 ## Project safety - review and edit for this board
 - If this runs on a sealed/wafer/production target, prefer a power-cycle over an SWD reset
   and ask before flashing. Delete this note if it is a dev board.
-- Never hard-kill OpenOCD; use `recover_session`. An adopted server stays up until
-  `stop_debug_session(stop_adopted=true)`. ST-Link SWD is exclusive.
+- Never hard-kill OpenOCD; use `session(action=recover)`. An adopted server stays up until
+  `session(action=stop, stop_adopted=true)`. ST-Link SWD is exclusive.
 
 ## Debug rules
-- A tool not listed? `call(tool="<name>", args={{...}})`; batch with `batch`.
-- Reads need a HALTED core; `halt_execution` if a read says target_unresponsive.
+- A tool not listed? `call(tool="<name>", args={{...}})` or `call_read(...)`; batch with `batch` / `batch_read`.
+- Reads need a HALTED core; `execution(action=halt)` if a read says target_unresponsive.
 - A breakpoint TIMEOUT means the path was NOT reached. Halt, `capture_state`,
   `breakpoint(action=list)` (hit_count=0), read the gating flag, set an earlier breakpoint or drive
   the precondition.
-- Crash -> `reconstruct_fault_context`; stack overflow -> `analyze_stack`; hot-spots/hangs ->
-  `sample_pc` (symbolized histogram, no SWO pin needed). Verify a fix with `expressions(action=compare)`.
+- Crash -> `reconstruct_fault_context`; hot-spots/hangs -> `call_read(tool="sample_pc")`
+  (symbolized histogram, no SWO pin needed). Verify a fix with `expressions(action=compare)`.
 - Memory writes are guarded; `write_guard(action=policy)` to allow.
 
-Lean tool families: `breakpoint`/`logging`/`expressions`/`debug_profile`/`read_registers`/
-`inspect_symbol`/`frame`/`write_guard`/`snapshot`/`coredump`/`timeouts`/`session_diagnostics`
+Lean tool families: `session`/`execution`/`breakpoint`/`logging`/`serial`/`expressions`/
+`debug_profile`/`read_registers`/`inspect_symbol`/`frame`/`write_guard`/`snapshot`/`hub`
 (pass action=/what=). Any tool via `call(tool, args)`.
 """
 
@@ -153,12 +186,13 @@ def render_copilot(info: dict) -> str:
 
 Debug on hardware via the `stm32-gdb-mcp` MCP server. Full guide: [`AGENTS.md`](../AGENTS.md).
 
-- Start with the debug profile / `start_debug_session` -> **`self_check`**.
-- A tool not listed? `call(tool, args)`. Reads need a HALTED core.
+- Start with the debug profile / `session(action=start)` -> **`self_check`**.
+- Rebuild + flash in one call via `flash_and_run(build=true)` once build is configured.
+- A tool not listed? `call(tool, args)` / `call_read(tool, args)`. Reads need a HALTED core.
 - A breakpoint TIMEOUT means the path was not reached. Halt, `capture_state`,
   `breakpoint(action=list)`, read the gating flag; do not just retry.
 - On a sealed/production target, prefer a power-cycle over an SWD reset and ask before flashing.
-- Never hard-kill OpenOCD; use `recover_session`. Adopted servers need `stop_adopted=true`.
+- Never hard-kill OpenOCD; use `session(action=recover)`. Adopted servers need `stop_adopted=true`.
 """
 
 

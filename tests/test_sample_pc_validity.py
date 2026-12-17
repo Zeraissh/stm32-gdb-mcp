@@ -222,7 +222,7 @@ def test_a_halted_core_still_gets_its_own_message(monkeypatch, default_session):
                       dwt.build_pc_profile([dwt.PCSR_UNSAMPLEABLE] * 48, lambda pc: ""))
 
     assert "core is halted, in WFI/sleep" in payload["data"]["message"]
-    assert "continue_execution" in payload["suggested_next_actions"]
+    assert "execution(action=continue)" in payload["suggested_next_actions"]
 
 
 def test_a_real_profile_still_reports_its_hot_spot(monkeypatch, default_session):

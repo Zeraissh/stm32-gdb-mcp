@@ -17,7 +17,7 @@ def test_server_provides_workflow_instructions():
     instructions = server.instructions
     assert instructions and "self_check" in instructions
     assert "HALTED" in instructions
-    assert "recover_session" in instructions
+    assert "session(action=recover)" in instructions
 
 
 def test_server_exposes_debug_closure_tools():
@@ -483,7 +483,7 @@ def test_sample_pc_flags_a_halted_or_sleeping_core(monkeypatch):
 
     assert payload["ok"] is True
     assert payload["data"]["sampled"] == 0
-    assert "continue_execution" in payload["suggested_next_actions"]
+    assert "execution(action=continue)" in payload["suggested_next_actions"]
 
 
 def test_server_exposes_check_session_health_tool():
@@ -520,7 +520,7 @@ def test_check_session_health_reports_status(monkeypatch):
     assert payload["ok"] is True
     assert payload["data"]["gdb_alive"] is True
     assert payload["data"]["target_responsive"] is False
-    assert "start_debug_session" in payload["suggested_next_actions"]
+    assert "session(action=start)" in payload["suggested_next_actions"]
 
 
 def test_server_exposes_configure_debug_freeze_tool():
@@ -668,7 +668,7 @@ def test_run_and_wait_timeout_suggests_investigation_not_retry(monkeypatch):
     payload = _payload(asyncio.run(handle_call_tool("run_and_wait", {"timeout_sec": 1.0})))
 
     actions = payload["suggested_next_actions"]
-    assert "list_breakpoints" in actions and "capture_state" in actions
+    assert "breakpoint(action=list)" in actions and "capture_state" in actions
     assert "run_and_wait" not in actions  # do not nudge a blind retry
 
 
@@ -937,7 +937,7 @@ def test_suggest_server_args_returns_validated_openocd_args_with_fast_clock():
         "-f", "interface/stlink.cfg", "-f", "target/stm32l4x.cfg", "-c", "adapter speed 4000",
     ]
     assert payload["data"]["speed_khz"] == 4000
-    assert "start_debug_session" in payload["suggested_next_actions"]
+    assert "session(action=start)" in payload["suggested_next_actions"]
 
 
 def test_suggest_server_args_exposes_and_forwards_adapter_speed():
@@ -986,7 +986,7 @@ def test_suggest_server_args_missing_probe_errors_when_profile_empty(monkeypatch
 
     assert payload["ok"] is False
     assert payload["error"]["code"] == "missing_argument"
-    assert "set_debug_profile" in payload["suggested_next_actions"]
+    assert "debug_profile(action=set)" in payload["suggested_next_actions"]
 
 
 def test_suggest_server_args_uses_single_detected_probe(monkeypatch):
@@ -1239,7 +1239,7 @@ def test_start_openocd_without_server_args_gives_clear_error(monkeypatch):
     assert payload["ok"] is False
     assert payload["error"]["code"] == "invalid_target_config"
     assert started == []  # openocd was never launched with an empty config
-    assert "load_debug_config" in payload["suggested_next_actions"]
+    assert "debug_config(action=load)" in payload["suggested_next_actions"]
 
 
 def test_start_openocd_without_server_args_uses_profile_defaults(monkeypatch):
@@ -1662,7 +1662,7 @@ def test_tool_error_is_classified_with_actionable_code(monkeypatch):
 
     assert payload["ok"] is False
     assert payload["error"]["code"] == "target_unresponsive"
-    assert "halt_execution" in payload["suggested_next_actions"]
+    assert "execution(action=halt)" in payload["suggested_next_actions"]
 
 
 def test_server_journals_tool_calls_and_exposes_journal():
@@ -3312,7 +3312,7 @@ def test_missing_value_without_a_gdb_error_still_suggests_a_real_tool(monkeypatc
     assert payload["ok"] is False
     assert payload["error"]["code"] == "no_value_returned"
     # "halt" is not a registered tool; the one hint that recovers the agent must resolve.
-    assert "halt_execution" in payload["suggested_next_actions"]
+    assert "execution(action=halt)" in payload["suggested_next_actions"]
     assert "halt" not in payload["suggested_next_actions"]
 
 
@@ -3336,7 +3336,7 @@ def test_capture_state_refuses_an_all_zero_register_set(monkeypatch):
 
     assert payload["ok"] is False
     assert payload["error"]["code"] == "register_read_implausible"
-    assert "halt_execution" in payload["suggested_next_actions"]
+    assert "execution(action=halt)" in payload["suggested_next_actions"]
 
 
 # --- session routing: batch/call/call_read/run_scenario advertise `session` and must honour it ---
@@ -4029,7 +4029,7 @@ def test_workflow_instructions_keep_the_debug_loop_short():
 
     assert "self_check" in instructions
     assert "HALTED" in instructions
-    assert "recover_session" in instructions
+    assert "session(action=recover)" in instructions
     assert "STM32_GDB_MCP_DESIGN" in instructions
     # Hub confirm rules live on the hub tool, which compact mode still shows.
     assert "hub tool description" in instructions

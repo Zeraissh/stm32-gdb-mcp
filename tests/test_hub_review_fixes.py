@@ -76,7 +76,7 @@ def test_an_all_zero_read_is_not_reported_as_responsive(monkeypatch, default_ses
     assert health["target_responsive"] is False
     assert health["identity"]["cpuid"] == "0x00000000"
     assert "not a Cortex-M signature" in health["identity"]["reason"]
-    assert "recover_session" in _call(
+    assert "session(action=recover)" in _call(
         "session_diagnostics", {"what": "health"})["suggested_next_actions"]
 
 
@@ -93,7 +93,7 @@ def test_a_running_core_is_not_reported_as_a_broken_link(monkeypatch, default_se
     assert payload["core_state"] == "running"
     assert "core is RUNNING" in payload["data"]["identity"]["reason"]
     assert "NOT evidence of a dead link" in payload["data"]["identity"]["reason"]
-    assert payload["suggested_next_actions"][0] == "halt_execution"
+    assert payload["suggested_next_actions"][0] == "execution(action=halt)"
     assert "recover_session" not in payload["suggested_next_actions"]
 
 
