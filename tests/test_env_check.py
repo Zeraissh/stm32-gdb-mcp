@@ -138,3 +138,19 @@ def test_json_report_carries_platform_and_install_commands(monkeypatch, capsys):
     assert "scoop install gcc-arm-none-eabi" in report["gdb"]["install_commands"]
     assert report["backends"]["openocd"]["install_commands"] == ["scoop install openocd"]
     assert report["backends"]["jlink"]["install_commands"] == []
+
+
+def test_env_check_reports_build_tools_without_blocking_debug_readiness(monkeypatch, capsys):
+    monkeypatch.delenv(env_check.GDB_ENV_VAR, raising=False)
+    _available(monkeypatch, {"arm-none-eabi-gdb", "openocd", "cmake"})
+
+    assert env_check.check_env() is True
+    out = capsys.readouterr().out
+    assert "Build toolchains" in out
+    assert "[OK] cmake:" in out
+
+    report = env_check.environment_report()
+    assert report["ready"] is True
+    assert report["build_tools"]["cmake"]["found"] is True
+    assert "cmake" in report["available_build_tools"]
+

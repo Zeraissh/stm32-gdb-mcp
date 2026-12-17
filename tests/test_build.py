@@ -219,3 +219,45 @@ def test_find_latest_artifact_prefers_newest_elf(tmp_path):
 
     assert find_latest_artifact([str(tmp_path)], modified_after=1500) == str(new_elf.resolve())
 
+
+def test_resolve_cmake_configure_command():
+    from mcp_server.build import resolve_cmake_configure_command
+
+    assert resolve_cmake_configure_command(preset="Debug") == ["cmake", "--preset", "Debug"]
+    assert resolve_cmake_configure_command(source_dir="src", build_dir="build") == [
+        "cmake", "-S", "src", "-B", "build"
+    ]
+    with pytest.raises(ValueError, match="cmake configure requires"):
+        resolve_cmake_configure_command()
+
+
+def test_parse_build_diagnostics_gcc_keil_linker_and_cmake():
+    from mcp_server.build import parse_build_diagnostics
+
+    log = "\n".join([
+        "Core/Src/main.c:42:13: error: expected ';' before '}' token",
+        "Core/Src/main.c:42:13: error: expected ';' before '}' token",
+        "Core/Src/main.c:10:5: warning: unused variable 'x' [-Wunused-variable]",
+        r"..\Core\Src\drv.c(88): error:  #65: expected a ';'",
+        r".\Objects\app.axf: Error: L6218E: Undefined symbol foo (referred from main.o).",
+        "Core/Src/main.c:99: undefined reference to `bar'",
+        "CMake Error at CMakeLists.txt:15 (target_link_libraries):",
+        "  Cannot specify link libraries for target 'app'",
+    ])
+    parsed = parse_build_diagnostics(log)
+
+    assert parsed["error_count"] == 5
+    assert parsed["warning_count"] == 1
+    diags = parsed["diagnostics"]
+    assert diags[0] == {
+        "file": "Core/Src/main.c",
+        "line": 42,
+        "col": 13,
+        "severity": "error",
+        "message": "expected ';' before '}' token",
+    }
+    assert any(d.get("code") == "#65" and d["line"] == 88 for d in diags)
+    assert any(d.get("code") == "L6218E" for d in diags)
+    assert any(d["file"] == "CMakeLists.txt" and d["line"] == 15 for d in diags)
+
+
