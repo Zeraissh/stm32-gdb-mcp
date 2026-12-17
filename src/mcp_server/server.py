@@ -13,6 +13,7 @@ from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 
 from . import process_guard as _process_guard
+from . import resources_prompts as _resources_prompts
 
 # Composites look statically unused once their handlers move to domain modules, but they
 # must stay module globals: _make_context reads them via globals() on every dispatch so
@@ -315,6 +316,27 @@ def _make_context(sess) -> ToolContext:
 
 
 # (_probe_selection moved to tools/session_tools.py)
+
+
+@server.list_resources()
+async def handle_list_resources():
+    return _resources_prompts.list_resources()
+
+
+@server.read_resource()
+async def handle_read_resource(uri):
+    return _resources_prompts.read_resource(uri, ctx=_make_context(_resolve_session({})))
+
+
+@server.list_prompts()
+async def handle_list_prompts():
+    return _resources_prompts.list_prompts()
+
+
+@server.get_prompt()
+async def handle_get_prompt(name: str, arguments: dict[str, str] | None = None):
+    return _resources_prompts.get_prompt(name, arguments)
+
 
 @server.list_tools()
 async def handle_list_tools() -> list[Tool]:

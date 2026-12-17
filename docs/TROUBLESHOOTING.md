@@ -118,8 +118,16 @@ schema with `tool_help(name="<tool>")`.
   Reset through `reset_target`.
 - The ST-Link virtual COM port is a separate USB endpoint and can coexist with SWD.
 
-## Self-reporting
+## Self-reporting & local flight recorder
 
-Call `call(tool="report_issue", args={"title": ..., "description": ...})` for an apparent
-MCP defect. It files a GitHub issue with the session journal; sanitize proprietary paths,
-symbols, serials, and memory first.
+- **Local flight recorder**: by default, sanitized tool-call metrics and friction tags are
+  recorded locally to `~/.stm32-gdb-mcp/flight.jsonl` (5 MiB rotation; disable with
+  `STM32_GDB_MCP_FLIGHT_LOG=0`). Inspect recent errors, retry loops, and slow calls with:
+  ```bash
+  stm32-gdb-mcp-digest --days 7
+  ```
+- **Offline issue notebook**: call `call(tool="report_issue", args={"title": ..., "description": ..., "mode": "local", "tags": ["..."]})`
+  to save a sanitized note to `~/.stm32-gdb-mcp/issues.jsonl` without touching the network.
+- **GitHub issue**: call `call(tool="report_issue", args={"title": ..., "description": ...})`
+  for an apparent MCP defect. It files a GitHub issue with the session journal; sanitize
+  proprietary paths, symbols, serials, and memory first.

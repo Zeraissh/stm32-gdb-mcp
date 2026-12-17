@@ -81,6 +81,11 @@
 - SWD 活跃时，不要从串口验证脚本启动第二个 OpenOCD；使用 `reset_target` 复位。
 - ST-Link 虚拟串口是独立 USB 端点，可与 SWD 同时使用。
 
-## 自助报告
+## 自助报告与本地飞行记录仪
 
-遇到疑似 MCP 缺陷时调用 `call(tool="report_issue", args={"title": ..., "description": ...})`。它会附带会话日志创建 GitHub issue；提交前请脱敏专有路径、符号、序列号和内存内容。
+- **本地飞行记录仪**：默认将脱敏后的工具调用指标与摩擦标签记录在 `~/.stm32-gdb-mcp/flight.jsonl`（5 MiB 自动轮转；可设 `STM32_GDB_MCP_FLIGHT_LOG=0` 关闭）。运行以下命令即可汇总近期高频报错、重试循环与慢调用：
+  ```bash
+  stm32-gdb-mcp-digest --days 7
+  ```
+- **离线问题本**：调用 `call(tool="report_issue", args={"title": ..., "description": ..., "mode": "local", "tags": ["..."]})` 可把脱敏问题笔记仅保存到本机 `~/.stm32-gdb-mcp/issues.jsonl`，完全不联网。
+- **GitHub Issue**：遇到疑似 MCP 缺陷时调用 `call(tool="report_issue", args={"title": ..., "description": ...})`。它会附带会话日志创建 GitHub issue；提交前请脱敏专有路径、符号、序列号和内存内容。
