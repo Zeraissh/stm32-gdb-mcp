@@ -63,7 +63,7 @@ and want the agent to get from symptom to root cause with fewer calls.
 
 Two cross-cutting goals: **low comprehension cost** (decoded outputs, `suggested_next_actions`)
 and **minimal repro steps** (composites like `flash_and_run` / `debug_until` collapse 5–15 calls
-into one). Compact mode keeps the visible surface at 34 core tools — well under typical client
+into one). Compact mode keeps the visible surface at 27 core tools — well under typical client
 tool caps; every hidden tool remains reachable through `call(tool, args)` / `call_read(tool, args)`,
 and `tool_help` exposes full schemas.
 

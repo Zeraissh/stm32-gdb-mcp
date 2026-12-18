@@ -9,8 +9,6 @@
   "tool_help",
   "mcp_info",
   "build_firmware",
-  "load_symbols",
-  "flash_firmware",
   "reset_target",
   "debug_until",
   "capture_state",
@@ -18,7 +16,6 @@
   "read_variable",
   "read_memory",
   "write_memory",
-  "read_call_stack",
   "reconstruct_fault_context",
   "inspect_project",
   "read_freertos",
@@ -28,11 +25,7 @@
   "logging",
   "serial",
   "breakpoint",
-  "expressions",
   "debug_profile",
-  "inspect_symbol",
-  "snapshot",
-  "frame",
   "hub"
  ],
  "tools": [

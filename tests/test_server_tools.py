@@ -1060,9 +1060,11 @@ def test_compact_mode_exposes_small_core_with_call(monkeypatch):
     names = {t.name for t in asyncio.run(handle_list_tools())}
     assert "session" in names and "execution" in names and "call" in names and "batch" in names
     assert "call_read" in names                # the prompt-free path to hidden read-only tools
-    assert len(names) <= 35                    # comfortably under 40-tool client caps
-    for listed in ("read_freertos", "expressions", "snapshot", "frame", "inspect_symbol"):
+    assert len(names) <= 28                    # lean, non-overlapping compact surface
+    for listed in ("read_freertos", "capture_state", "read_variable", "flash_and_run", "inspect_project"):
         assert listed in names
+    for hidden in ("read_call_stack", "frame", "snapshot", "expressions", "inspect_symbol", "load_symbols", "flash_firmware"):
+        assert hidden not in names
     assert "run_pipeline" not in names         # design tools stay behind call / DESIGN=1
     # Full mode exposes the complete consolidated surface without a brittle fixed count.
     monkeypatch.delenv("STM32_GDB_MCP_COMPACT")
