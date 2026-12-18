@@ -2,6 +2,47 @@
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-17
+
+### Environment-aware firmware builds, diagnostics & one-call build+flash / 自动构建探测、源码级编译诊断与一键编烧 (#88, #89, #94)
+
+- Added host & project build discovery (`detect_build_tools`, `discover_build_candidates`, surfaced in `inspect_project` and `stm32-gdb-mcp-check-env`) supporting Keil UV4 (`.uvprojx`/`.uvproj` target parsing), CMake (`build_dir`, `CMakePresets.json`, `configure=true`), `make`, CMSIS-Toolbox (`cbuild`), PlatformIO (`platformio.ini`), Cargo (`Cargo.toml`), and `custom` commands. `build_firmware` defaults to `kind="auto"`, reuses saved `debug_profile.build` / YAML `build:`, prompts with `build_choice_required` when multiple runnable toolchains exist, and persists choices via `remember=true`. /
+  新增主机与工程双维度构建探测，支持 Keil、CMake（含 preset 与 `configure=true`）、make、`cbuild`、PlatformIO、Cargo 及自定义命令；`build_firmware` 默认 `kind="auto"`，多候选时返回 `build_choice_required` 让用户选择并通过 `remember=true` 持久化到配置。
+- Added structured compiler/linker/CMake diagnostics (`parse_build_diagnostics`) with `±3` lines of source context snippets (`highlight: true` on the error line) and `flash_and_run(build=true)` for one-call build + flash + run-to-main. /
+  新增结构化编译/链接/CMake 报错解析并自动附带出错行前后 ±3 行源码片段；`flash_and_run(build=true)` 支持一键自动编译并烧录运行。
+
+### Tool surface consolidation & guidance alignment / 工具面收敛与三层引导对齐 (#90, #92)
+
+- Consolidated session lifecycle (`session(action=start|stop|recover|get|list|close)`), execution control (`execution(action=continue|halt|run_and_wait|run_for_duration|step)`), and FreeRTOS detection (`read_freertos(what=detect|...)`), reducing compact mode from 50 to 34 tools (well under 40-tool client caps) while keeping 100% backwards compatibility for all legacy tool names. /
+  合并 `session`、`execution`、`read_freertos(what=detect)` 工具族并精简低频工具，将 compact 模式从 50 工具收敛至 34 工具，同时保持全部旧工具名 100% 向后兼容。
+- Added automatic `suggested_next_actions` canonicalization in `tool_response.py`, aligned `SERVER_INSTRUCTIONS`, `hooks/session_start.py`, `skills/stm32-debug/SKILL.md`, and `deploy.py` (which now also writes detected build systems into `AGENTS.md`). /
+  在响应层统一规范化 `suggested_next_actions` 为新家族调用形式，并同步对齐常驻指令、hook、skill 与 `deploy.py` 生成规则。
+
+### Automatic SVD discovery, local flight recorder & offline issue notebook / SVD 自动探测与本地飞行记录仪 (#93, #94)
+
+- Added `svd_discovery.py` to auto-discover matching `.svd` files from local Keil CMSIS Packs, STM32CubeIDE/CLT installs, `STM32_GDB_MCP_SVD_DIRS`, and the project directory (matching exact stems and ST wildcards like `STM32L4x1.svd`), wired into `load_svd`, `read_peripheral_register`, `decode_peripheral_register`, and `inspect_project`. /
+  新增本机 SVD 自动探测（Keil CMSIS Pack、STM32CubeIDE、项目目录及 `STM32_GDB_MCP_SVD_DIRS`），支持 ST 通配命名，零配置即可解码外设寄存器。
+- Added pure-local JSONL flight recorder (`flight_recorder.py`, `~/.stm32-gdb-mcp/flight.jsonl`, 5 MiB rotation, auto-sanitized paths/payloads, automatic friction tagging), offline local issue notebook (`report_issue(mode="local", tags=[...])`), and `stm32-gdb-mcp-digest` CLI for retrospective analysis. /
+  新增纯本地脱敏 JSONL 飞行记录仪（自动标记错误、参数失配、重试循环、compact 逃逸与慢调用）、离线本地踩坑笔记本（`report_issue(mode="local")`）以及 `stm32-gdb-mcp-digest` 复盘命令。
+
+### Fault diagnostics, continuous sampling & 15-family debug freeze / 故障诊断、变量连续采样与 15 系列看门狗冻结 (#96, #98)
+
+- Added `reset_reason.py` to decode STM32 RCC reset flags (`RCC_CSR` / `RCC_RSR` across 15 families: F0/F1/F2/F3/F4/F7/G0/G4/H7/L0/L1/L4/U5/WB/WL — distinguishing IWDG, WWDG, BOR, POR, NRST, software, low-power, option-byte, and firewall resets) plus Cortex-M NVIC active/pending IRQs and SysTick status, wired into `reconstruct_fault_context`. /
+  新增 `reset_reason.py` 解码全 15 个主流 STM32 系列 RCC 复位原因及 Cortex-M NVIC 活跃/挂起中断与 SysTick 状态，自动接入 `reconstruct_fault_context`。
+- Extended `read_variable` with optional `samples` (1..200) and `interval_ms` (0..5000) for continuous variable sampling with trend statistics (`min`, `max`, `avg`, `delta`, `changed_count`, `constant`, `series`) while keeping compact mode at 34 tools. /
+  `read_variable` 新增 `samples` 与 `interval_ms` 连续采样趋势统计，compact 工具数维持 34 个不变。
+- Expanded `configure_debug_freeze` (`debug_freeze.py`) from 2 families (`stm32f4`, `stm32l4`) to all 15 mainstream STM32 families (including M0/M0+, H7, and U5 DBGMCU base addresses) and synced `SKILL.md` / `deploy.py` guidance. /
+  将 `configure_debug_freeze` 停核冻结扩展至全部 15 个主流 STM32 系列，并同步 `SKILL.md` 与 `deploy.py` 规则模板。
+
+### MCP Resources/Prompts, reliability, packaging & documentation / MCP Resources/Prompts、稳定性、打包与文档 (#86, #87, #89, #91, #97)
+
+- Registered read-only MCP Resources (`stm32://session/state`, `stm32://project/profile`, `stm32://flight/digest`) and workflow Prompts (`diagnose-hardfault`, `bringup-board`, `review-friction`) via `resources_prompts.py`, enriched `mcp_info` with flight-recorder and protocol counts, and added direct unit tests for `profile_memory.py` and `startup_log.py` (#97). /
+  新增只读 MCP Resources 与 3 个工作流 Prompts，在 `mcp_info` 中披露飞行记录仪与协议状态，并补齐 `profile_memory` 和 `startup_log` 单测。
+- Eliminated cross-session and cross-process GDB port collisions (#77 / #86), fixed the intermittent `HubManager` idle timer thread race on `close()` (#89), and added unit tests for `rtos_tools.py` and `tracker.py`. /
+  消除跨会话与跨进程 GDB 端口冲突（关闭 #77），根治 `HubManager.close()` 线程竞态抖动，补齐 `rtos_tools` 与 `tracker` 单测。
+- Fixed broken README badges, added PyPI `classifiers` to `pyproject.toml`, updated README/Troubleshooting privacy & flight-recorder disclosures, and split `README.md` and `docs/` guides into clean single-language English and `.zh-CN.md` files with cross-language switcher links. /
+  修复 README 徽章、补齐 PyPI `classifiers`、完善本地飞行记录仪隐私与关闭开关说明，并将 `README.md` 与 `docs/` 指南拆分为单语言英文与 `.zh-CN.md` 中文互链文档。
+
 ## [0.16.0] - 2026-12-04
 
 ### Serial / RS-485 / Wireless (BLE-UART) communication / 串口、RS-485 与无线模块联调 (#84)
