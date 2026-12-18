@@ -53,18 +53,19 @@ and want the agent to get from symptom to root cause with fewer calls.
 | **Session & link** | `detect_probe`, `session(action=start\|stop\|recover\|get\|list\|close)`, `self_check` |
 | **Build & flash** | `build_firmware` (auto-detects host/project toolchains + structured diagnostics), `flash_and_run(build=true)`, `flash_firmware`, `reset_target` |
 | **Execution** | `execution(action=continue\|halt\|run_and_wait\|run_for_duration\|step)`, `breakpoint(action=set\|delete\|list\|watch)`, `debug_until` |
-| **Inspect** (halted core) | `capture_state`, `read_memory`/`write_memory`, `read_variable`, `read_call_stack`, `read_registers`, `frame`, `read_peripheral_register` |
-| **Fault triage** | `reconstruct_fault_context` (faulting PC → source), `diagnose_fault`, `analyze_stack` |
+| **Inspect** (halted core) | `capture_state`, `read_memory`/`write_memory`, `read_variable` (supports `samples` trend sampling), `read_call_stack`, `read_registers`, `frame`, `read_peripheral_register` (auto-discovers SVD) |
+| **Fault triage** | `reconstruct_fault_context` (faulting PC → source + RCC reset reason + NVIC/SysTick), `diagnose_fault`, `analyze_stack` |
 | **RTOS** | `read_freertos(what=detect\|current_task\|tasks\|task_lists\|queue\|mutex\|heap)`, `snapshot(scope=rtos)` |
 | **Observe & serial** | `logging(channel=rtt\|swo\|uart)`, `serial(action=ports\|open\|close\|exchange\|send\|read)`, `setup_swo`, `sample_pc` |
 | **Batch & replay** | `batch`, `batch_read` (prompt-free, `parallel=true` across sessions), `call`, `call_read`, `run_scenario` |
 | **Multi-board & hub** | Pass `session="name"` to any tool; `hub(action=describe\|power\|data\|cycle\|measure\|discover\|dashboard)` |
+| **Resources & prompts** | Read-only MCP Resources (`stm32://session/state`, `stm32://project/profile`, `stm32://flight/digest`) & Prompts (`diagnose-hardfault`, `bringup-board`, `review-friction`) |
 
 Two cross-cutting goals: **low comprehension cost** (decoded outputs, `suggested_next_actions`)
 and **minimal repro steps** (composites like `flash_and_run` / `debug_until` collapse 5–15 calls
-into one). Compact mode keeps the visible surface small and well under typical client tool caps;
-every hidden tool remains reachable through `call(tool, args)` / `call_read(tool, args)`, and
-`tool_help` exposes full schemas.
+into one). Compact mode keeps the visible surface at 34 core tools — well under typical client
+tool caps; every hidden tool remains reachable through `call(tool, args)` / `call_read(tool, args)`,
+and `tool_help` exposes full schemas.
 
 ## Install
 
@@ -78,10 +79,10 @@ every hidden tool remains reachable through `call(tool, args)` / `call_read(tool
 file into your firmware project. Per-client config snippets and the rules template are in
 [`docs/install-ides.md`](docs/install-ides.md). Compact mode is on by default.
 PyPI/console installs also expose `stm32-gdb-mcp-check-env`, `stm32-gdb-mcp-install`,
-and `stm32-gdb-mcp-deploy`.
+`stm32-gdb-mcp-deploy`, and `stm32-gdb-mcp-digest` (local flight-recorder & issue digest).
 
 `stm32-gdb-mcp-check-env --json` also reports the imported module version/path, installed
-distribution version, all four console scripts, and detected build toolchains. Use
+distribution version, all console scripts, and detected build toolchains. Use
 `stm32-gdb-mcp-deploy --upgrade` when those installation fields drift.
 
 **Requirements**: `arm-none-eabi-gdb` on `PATH` (Debian/Ubuntu `gdb-multiarch` works too, or
@@ -106,13 +107,15 @@ The Claude Code plugin (`stm32-debug-kit`) runs everything locally on your machi
 - **Local ports**: GDB server ports on `localhost`; the optional USB hub daemon and
   dashboard serve on `127.0.0.1` only (default port 8765). Serial ports are opened only
   when a tool reads a UART log or exchanges serial frames.
-- **Files**: it reads your firmware project (ELF, SVD, build files). It writes only where a
-  tool is told to (a debug report, a saved debug config), plus small lock and state files
-  under the system temp folder (`stm32-gdb-mcp/`).
-- **Network**: nothing leaves your machine unless an agent calls `report_issue`, which
-  files a GitHub issue on `Zeraissh/stm32-gdb-mcp` through your own `gh` CLI login. That
-  issue contains the description the agent wrote, the MCP version and environment summary,
-  and the session's tool journal and metrics. There is no telemetry.
+- **Files**: it reads your firmware project (ELF, SVD, build files) and may auto-discover
+  installed STM32 SVD files from Keil CMSIS Packs, STM32CubeIDE, or `STM32_GDB_MCP_SVD_DIRS`.
+  It writes where a tool is told to (debug reports, saved debug configs), small lock/state files
+  under the system temp folder (`stm32-gdb-mcp/`), and a **purely local, sanitized** JSONL
+  flight recorder at `~/.stm32-gdb-mcp/flight.jsonl` (5 MiB rotation; disable anytime with
+  `STM32_GDB_MCP_FLIGHT_LOG=0`) plus optional offline notes at `~/.stm32-gdb-mcp/issues.jsonl`.
+- **Network**: nothing leaves your machine unless an agent calls `report_issue(mode="github")`,
+  which files a GitHub issue on `Zeraissh/stm32-gdb-mcp` through your own `gh` CLI login
+  (use `mode="local"` to keep notes strictly offline). There is no remote telemetry.
 
 ## 30-second quickstart
 

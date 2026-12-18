@@ -44,14 +44,15 @@ uvx stm32-gdb-mcp          # 任意 MCP 客户端：command "uvx", args ["stm32-
 | **会话与连接** | `detect_probe`、`session(action=start\|stop\|recover\|get\|list\|close)`、`self_check` |
 | **编译与烧录** | `build_firmware`（自动探测环境与工程工具链 + 结构化编译报错）、`flash_and_run(build=true)`、`flash_firmware`、`reset_target` |
 | **执行控制** | `execution(action=continue\|halt\|run_and_wait\|run_for_duration\|step)`、`breakpoint(action=set\|delete\|list\|watch)`、`debug_until` |
-| **状态检查**（需暂停） | `capture_state`、`read_memory`/`write_memory`、`read_variable`、`read_call_stack`、`read_registers`、`frame`、`read_peripheral_register` |
-| **故障诊断** | `reconstruct_fault_context`（故障 PC → 源码行）、`diagnose_fault`、`analyze_stack` |
+| **状态检查**（需暂停） | `capture_state`、`read_memory`/`write_memory`、`read_variable`（支持 `samples` 连续采样趋势）、`read_call_stack`、`read_registers`、`frame`、`read_peripheral_register`（自动发现 SVD） |
+| **故障诊断** | `reconstruct_fault_context`（故障 PC → 源码行 + RCC 复位原因 + NVIC/SysTick）、`diagnose_fault`、`analyze_stack` |
 | **实时系统** | `read_freertos(what=detect\|current_task\|tasks\|task_lists\|queue\|mutex\|heap)`、`snapshot(scope=rtos)` |
 | **观测与串口** | `logging(channel=rtt\|swo\|uart)`、`serial(action=ports\|open\|close\|exchange\|send\|read)`、`setup_swo`、`sample_pc` |
 | **批处理与回放** | `batch`、`batch_read`（免确认只读批量，支持 `parallel=true` 跨会话并发）、`call`、`call_read`、`run_scenario` |
 | **多板卡与 Hub** | 任意工具传 `session="name"`；`hub(action=describe\|power\|data\|cycle\|measure\|discover\|dashboard)` |
+| **Resources 与 Prompts** | 只读 MCP Resources（`stm32://session/state`、`stm32://project/profile`、`stm32://flight/digest`）与常用 Prompts（`diagnose-hardfault`、`bringup-board`、`review-friction`） |
 
-两个贯穿目标是：通过解码结果和 `suggested_next_actions` **降低理解成本**，并通过 `flash_and_run`、`debug_until` 等组合工具把多次调用压缩为一次，**缩短复现路径**。compact 模式只展示核心工具，轻松满足主流客户端的工具数限制；所有隐藏工具仍可由 `call(tool, args)` / `call_read(tool, args)` 调用，并可用 `tool_help` 查询完整说明与 schema。
+两个贯穿目标是：通过解码结果和 `suggested_next_actions` **降低理解成本**，并通过 `flash_and_run`、`debug_until` 等组合工具把多次调用压缩为一次，**缩短复现路径**。compact 模式只展示 34 个核心工具，轻松满足主流客户端的工具数限制；所有隐藏工具仍可由 `call(tool, args)` / `call_read(tool, args)` 调用，并可用 `tool_help` 查询完整说明与 schema。
 
 ## 安装
 
@@ -61,9 +62,9 @@ uvx stm32-gdb-mcp          # 任意 MCP 客户端：command "uvx", args ["stm32-
 | **Cursor / VS Code / Codex / Windsurf / Trae** | `python scripts/deploy.py --project "<固件目录>" --ide vscode,cursor` |
 | **手动配置**（任意 MCP 客户端） | `pip install stm32-gdb-mcp`，再将客户端指向 `stm32-gdb-mcp` |
 
-`deploy.py` 会安装服务器、写入 IDE 的 MCP 配置，并在固件项目中生成带项目上下文的规则文件。各客户端配置片段和规则模板见 [`docs/install-ides.zh-CN.md`](docs/install-ides.zh-CN.md)。默认启用 compact 模式；PyPI/console 安装还会提供 `stm32-gdb-mcp-check-env`、`stm32-gdb-mcp-install` 和 `stm32-gdb-mcp-deploy`。
+`deploy.py` 会安装服务器、写入 IDE 的 MCP 配置，并在固件项目中生成带项目上下文的规则文件。各客户端配置片段和规则模板见 [`docs/install-ides.zh-CN.md`](docs/install-ides.zh-CN.md)。默认启用 compact 模式；PyPI/console 安装还会提供 `stm32-gdb-mcp-check-env`、`stm32-gdb-mcp-install`、`stm32-gdb-mcp-deploy` 和 `stm32-gdb-mcp-digest`（本地飞行记录仪与问题本复盘 CLI）。
 
-`stm32-gdb-mcp-check-env --json` 还会报告当前导入模块的版本/路径、已安装发行版本、四个 console script 以及本机可用的编译工具链；安装字段发生漂移时，使用 `stm32-gdb-mcp-deploy --upgrade` 修复。
+`stm32-gdb-mcp-check-env --json` 还会报告当前导入模块的版本/路径、已安装发行版本、全部 console script 以及本机可用的编译工具链；安装字段发生漂移时，使用 `stm32-gdb-mcp-deploy --upgrade` 修复。
 
 **环境要求**：`PATH` 中需要 `arm-none-eabi-gdb`（Debian/Ubuntu 上的 `gdb-multiarch` 也可以，或用 `STM32_GDB_MCP_GDB` 指定任意支持 ARM 的 GDB），以及至少一种 GDB Server（`openocd` / `JLinkGDBServerCL` / `st-util`）。运行 `stm32-gdb-mcp-check-env`（或 `python setup_env.py`）检查；缺什么，它会打印本机系统（Windows scoop / macOS brew / Linux apt、pacman）对应的一行安装命令。
 
@@ -75,8 +76,8 @@ Claude Code 插件（`stm32-debug-kit`）的所有内容都在本机运行：
 - **SessionStart hook**：`python hooks/session_start.py` 只向会话上下文输出一段简短说明，不读取也不发送任何数据。
 - **启动的进程**：`arm-none-eabi-gdb`（或上文指定的 GDB）、GDB Server（`openocd`、`JLinkGDBServerCL` 或 `st-util`），以及按需构建时的工具链（`cmake`、`make`、`UV4.exe`、`cbuild`、`pio`、`cargo`）。它们通过 USB 连接调试器，彼此之间通过 `localhost` 上的 TCP 通信。
 - **本地端口**：GDB Server 端口只在 `localhost`；可选的 USB Hub 守护进程和看板只监听 `127.0.0.1`（默认端口 8765）。只有在工具读取 UART 日志或收发串口帧时才会打开串口。
-- **文件**：读取你的固件工程（ELF、SVD、构建文件）。只在工具指定的位置写文件（调试报告、保存的调试配置），另外在系统临时目录的 `stm32-gdb-mcp/` 下写少量锁文件和状态文件。
-- **网络**：除非 agent 调用 `report_issue`，否则不会有数据离开本机。`report_issue` 会用你本机 `gh` CLI 的登录身份，在 `Zeraissh/stm32-gdb-mcp` 上提交一个 GitHub issue，内容包括 agent 写的描述、MCP 版本和环境摘要，以及本次会话的工具调用记录和指标。没有任何遥测。
+- **文件**：读取你的固件工程（ELF、SVD、构建文件），并可从 Keil CMSIS Packs、STM32CubeIDE 或 `STM32_GDB_MCP_SVD_DIRS` 自动发现 STM32 SVD 文件。写入位置包括工具显式指定的输出（调试报告、保存的调试配置）、系统临时目录 `stm32-gdb-mcp/` 下的锁与状态文件，以及**纯本地、自动脱敏**的飞行记录仪 `~/.stm32-gdb-mcp/flight.jsonl`（5 MiB 自动轮转；随时可设 `STM32_GDB_MCP_FLIGHT_LOG=0` 关闭）和离线问题本 `~/.stm32-gdb-mcp/issues.jsonl`。
+- **网络**：除非 agent 调用 `report_issue(mode="github")`，否则不会有数据离开本机。`report_issue(mode="github")` 会用你本机 `gh` CLI 登录身份在 `Zeraissh/stm32-gdb-mcp` 创建 issue（传 `mode="local"` 则仅记入本地离线问题本）。没有任何远程遥测。
 
 ## 30 秒快速上手
 

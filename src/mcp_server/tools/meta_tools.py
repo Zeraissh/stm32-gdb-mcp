@@ -22,7 +22,21 @@ from .registry import register
     inputSchema={"type": "object", "properties": {}}
 ))
 def mcp_info(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+    from ..flight_recorder import default_log_dir, is_enabled
+    from ..resources_prompts import PROMPTS, RESOURCES
+
     info = server_info()
+    log_dir = default_log_dir()
+    flight_path = log_dir / "flight.jsonl"
+    info["flight_recorder"] = {
+        "enabled": is_enabled(),
+        "log_dir": str(log_dir),
+        "flight_log_path": str(flight_path),
+        "flight_log_exists": flight_path.exists(),
+        "disable_env": "STM32_GDB_MCP_FLIGHT_LOG=0",
+    }
+    info["resources_count"] = len(RESOURCES)
+    info["prompts_count"] = len(PROMPTS)
     catalog = ctx.tool_catalog()
     if catalog:
         # Populated only once the client has listed tools; an empty catalog would
