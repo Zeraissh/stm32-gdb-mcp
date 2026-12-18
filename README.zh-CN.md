@@ -52,7 +52,7 @@ uvx stm32-gdb-mcp          # 任意 MCP 客户端：command "uvx", args ["stm32-
 | **多板卡与 Hub** | 任意工具传 `session="name"`；`hub(action=describe\|power\|data\|cycle\|measure\|discover\|dashboard)` |
 | **Resources 与 Prompts** | 只读 MCP Resources（`stm32://session/state`、`stm32://project/profile`、`stm32://flight/digest`）与常用 Prompts（`diagnose-hardfault`、`bringup-board`、`review-friction`） |
 
-两个贯穿目标是：通过解码结果和 `suggested_next_actions` **降低理解成本**，并通过 `flash_and_run`、`debug_until` 等组合工具把多次调用压缩为一次，**缩短复现路径**。compact 模式只展示 34 个核心工具，轻松满足主流客户端的工具数限制；所有隐藏工具仍可由 `call(tool, args)` / `call_read(tool, args)` 调用，并可用 `tool_help` 查询完整说明与 schema。
+两个贯穿目标是：通过解码结果和 `suggested_next_actions` **降低理解成本**，并通过 `flash_and_run`、`debug_until` 等组合工具把多次调用压缩为一次，**缩短复现路径**。compact 模式只展示 27 个核心工具，轻松满足主流客户端的工具数限制；所有隐藏工具仍可由 `call(tool, args)` / `call_read(tool, args)` 调用，并可用 `tool_help` 查询完整说明与 schema。
 
 ## 安装
 

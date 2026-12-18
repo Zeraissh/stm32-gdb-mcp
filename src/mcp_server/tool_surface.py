@@ -32,11 +32,11 @@ RENAMED_TOOLS = {
 
 
 CORE_TOOLS = {
-    "detect_probe", "session", "self_check", "debug_profile", "load_symbols",
-    "build_firmware", "flash_firmware", "flash_and_run",
+    "detect_probe", "session", "self_check", "debug_profile",
+    "build_firmware", "flash_and_run",
     "reset_target", "execution", "breakpoint",
     "debug_until", "capture_state",
-    "read_memory", "write_memory", "read_variable", "read_call_stack",
+    "read_memory", "write_memory", "read_variable",
     "reconstruct_fault_context",
     "logging", "serial", "read_peripheral_register",
     "batch", "batch_read", "call", "call_read", "tool_help",
@@ -47,10 +47,8 @@ CORE_TOOLS = {
     # The only tool that can cut target power -- the documented cure for a wedged
     # probe, and useless if compact mode hides it exactly when things go wrong.
     "hub",
-    # The debug skill's main paths. Hiding these taught agents to call the name
-    # from the skill, fail, and only then discover `call`.
-    "expressions", "inspect_project", "inspect_symbol",
-    "read_freertos", "snapshot", "frame",
+    # Project discovery and FreeRTOS inspection have no overlapping compact sibling.
+    "inspect_project", "read_freertos",
 }
 
 
