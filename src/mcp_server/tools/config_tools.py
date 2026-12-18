@@ -162,7 +162,9 @@ def validate_debug_config(ctx: ToolContext, arguments: dict) -> list[TextContent
 
 @register(Tool(
     name="inspect_project",
-    description="Discovers firmware project artifacts such as ELF, map, linker script, SVD, and STM32CubeMX .ioc metadata.",
+    description="Discovers firmware project artifacts on disk (ELF/AXF, map, linker script, SVD, "
+                "STM32CubeMX .ioc, and build systems). Needs no hardware probe; use before "
+                "debug_profile(action=set) or build_firmware(kind='auto').",
     inputSchema={
         "type": "object",
         "properties": {

@@ -281,7 +281,8 @@ def _execute_build(ctx: ToolContext, arguments: dict) -> tuple[bool, dict, list[
                 "auto-detects the project's build system against tools installed on this host "
                 "(returning build_choice_required with candidates when multiple runnable options "
                 "exist). Returns structured compiler diagnostics alongside the build log tail. "
-                "Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf.",
+                "Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf. "
+                "Prefer flash_and_run(build=true) when you want to build, flash, and run to main in one call.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -327,9 +328,10 @@ def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 @register(Tool(
     name="load_symbols",
     description="Loads symbols from an ELF/AXF into the current GDB session WITHOUT flashing. "
-                "Symbols are per-session, so after a fresh connect or recover_session you need "
-                "this (or flash_firmware) before symbol breakpoints resolve. Falls back to the "
-                "debug profile's elf_path if elf_path is omitted.",
+                "Symbols are per-session, so after a fresh connect or session(action=recover) "
+                "you need this (or flash_firmware) before symbol breakpoints resolve. Falls back "
+                "to the debug profile's elf_path if elf_path is omitted; use flash_firmware or "
+                "flash_and_run when you want to program target flash too.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -404,7 +406,8 @@ def load_symbols(ctx: ToolContext, arguments: dict) -> list[TextContent]:
                 "BIN program, symbols load from the symbols argument, or from the "
                 "profile elf_path when that is a different file. Refuses "
                 "(elf_layout_unsupported) an AXF GDB would flash incompletely; "
-                "convert it with fromelf --bin and flash that .bin.",
+                "convert it with fromelf --bin and flash that .bin. Prefer flash_and_run "
+                "to stop at main with decoded context, or load_symbols to attach without flashing.",
     inputSchema={
         "type": "object",
         "properties": {

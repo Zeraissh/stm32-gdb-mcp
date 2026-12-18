@@ -83,8 +83,11 @@ def configure_debug_freeze(ctx: ToolContext, arguments: dict) -> list[TextConten
                 "registers, unwinds the auto-stacked exception frame from MSP/PSP via "
                 "EXC_RETURN to recover the true faulting PC, resolves it to source "
                 "file:line, and inspects NVIC active/pending IRQs, SysTick status, and "
-                "STM32 RCC reset flags (when MCU is known). Run this when halted in a "
-                "fault handler.",
+                "STM32 RCC reset flags (when MCU is known). Run this first when halted "
+                "in a fault handler; use call_read(tool='diagnose_fault') for fault "
+                "registers only, call_read(tool='analyze_stack') for stack overflow "
+                "bounds, or call(tool='coredump', args={'action':'capture', ...}) to "
+                "save an offline core file.",
     inputSchema={
         "type": "object",
         "properties": {
