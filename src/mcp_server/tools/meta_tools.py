@@ -57,7 +57,9 @@ def mcp_info(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="tool_help",
-    description="Returns descriptions and complete schemas for full-surface tools, including tools hidden in compact mode.",
+    description="Returns descriptions and complete schemas for full-surface tools, including "
+                "tools hidden in compact mode. Use this before invoking a hidden tool via "
+                "call/call_read; use mcp_info to check server version, paths, or compact mode.",
     inputSchema={
         "type": "object",
         "properties": {

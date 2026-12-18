@@ -391,11 +391,12 @@ def stop_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="self_check",
-    description="Validates the link right after connecting: reads CPUID and DBGMCU IDCODE "
-                "and checks byte order, that a real Cortex-M is present, and that the device "
-                "matches the expected family (from the profile MCU or the 'expected_family' "
-                "arg). Run this first to catch endianness/config faults before debugging. "
-                "Halts the core first (identity reads are unreliable while running); pass halt=false to skip.",
+    description="Validates the SWD/GDB link right after session(action=start): reads CPUID and "
+                "DBGMCU IDCODE and checks byte order, that a real Cortex-M is present, and that "
+                "the device matches the expected family (from the profile MCU or 'expected_family'). "
+                "Run this first to catch endianness/config faults before trusting capture_state or "
+                "memory reads. Halts the core first (identity reads are unreliable while running); "
+                "pass halt=false to skip.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -437,7 +438,8 @@ def self_check(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 @register(Tool(
     name="detect_probe",
     description="Lists physical ST-Link, J-Link, and CMSIS-DAP probes currently connected over USB. "
-                "Preserves serial numbers so multiple identical probes are never silently collapsed.",
+                "Preserves serial numbers so multiple identical probes are never silently collapsed. "
+                "Call this before session(action=start); use serial(action=ports) for UART/COM ports.",
     inputSchema={"type": "object", "properties": {}}
 ))
 def detect_probe(ctx: ToolContext, arguments: dict) -> list[TextContent]:

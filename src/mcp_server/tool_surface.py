@@ -78,39 +78,39 @@ MERGED = {
     "session": ("action",
         {"start": "start_debug_session", "stop": "stop_debug_session", "recover": "recover_session",
          "get": "get_session", "list": "list_sessions", "close": "close_session"},
-        "Debug session lifecycle and inspection.",
+        "Debug session lifecycle and inspection. Use detect_probe before action=start and self_check right after; prefer flash_and_run for one-call bring-up.",
         "action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location]) | "
         "stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit]) | list | "
         "close(session_id[,stop_adopted])."),
     "execution": ("action",
         {"continue": "continue_execution", "halt": "halt_execution", "run_and_wait": "run_and_wait",
          "run_for_duration": "run_for_duration", "step": "step"},
-        "Target execution control.",
+        "Target execution control. Prefer debug_until for one-call breakpoint+run+backtrace, or flash_and_run after rebuilding.",
         "action=continue | halt | run_and_wait([timeout_sec]) | "
         "run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over]). "
         "step kind=over|into|out|instruction."),
     "logging": ("action",
         {"start": "start_logging", "stop": "stop_logging", "get": "get_logs", "clear": "clear_logs"},
-        "Firmware log capture (rtt|swo|uart).",
+        "Passive firmware log capture (rtt|swo|uart). Prefer serial for interactive AT or binary request-response frames.",
         "action=start(channel[,port,baudrate,command,args,file,timeout]) | stop(channel) | "
         "get(channel[,limit,since_index,clear]) | clear(channel)."),
     "serial": ("action",
         {"ports": "list_serial_ports", "open": "open_serial_port", "close": "close_serial_port",
          "exchange": "serial_exchange", "send": "serial_send", "read": "serial_read"},
-        "Interactive serial / RS-485 / BLE-UART frame exchange and monitoring.",
+        "Interactive serial / RS-485 / BLE-UART frame exchange and monitoring. Prefer logging(channel=uart) for passive one-way log streams.",
         "action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | close([name,all]) | "
         "exchange([name,port,baudrate,framing,idle_gap_ms,dtr,rts,tx_text,tx_hex,append,"
         "rx_mode,timeout_ms,expected_len,until,expect,expect_hex,flush_rx]) | "
         "send([name,tx_text,tx_hex,append]) | read([name,limit,since_index,clear,wait_ms])."),
     "breakpoint": ("action",
         {"set": "set_breakpoint", "delete": "delete_breakpoint", "list": "list_breakpoints", "watch": "set_watchpoint"},
-        "Breakpoint / watchpoint management.",
+        "Persistent/conditional breakpoint and watchpoint management. Prefer debug_until for a one-shot breakpoint-and-run repro.",
         "action=set([location,breakpoints,condition,temporary,ignore_count]) | "
         "delete([breakpoint_id,breakpoint_ids,all]) | list | watch(location,access_type). "
         "access_type=r|w|a."),
     "expressions": ("action",
         {"assert": "assert_expressions", "capture": "capture_expressions", "compare": "compare_expressions_after_action"},
-        "Evaluate C/GDB expressions.",
+        "Batch C/GDB expression assertions and before/after comparisons. Prefer read_variable for one variable or time-series sampling.",
         "action=assert(assertions) | capture([expressions,table]) | compare(expressions,action)."),
     "coredump": ("action",
         {"capture": "capture_coredump", "load": "load_coredump"},
@@ -126,7 +126,7 @@ MERGED = {
         "action=load(path) | save(path,config) | validate(config)."),
     "debug_profile": ("action",
         {"get": "get_debug_profile", "set": "set_debug_profile"},
-        "Active debug profile (mcu/elf/svd/probe/build/hub).",
+        "In-memory active debug profile (mcu/elf/svd/probe/build/hub). Use call(tool='debug_config', ...) to load or save YAML files.",
         "action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,build,notes,merge]). "
         "Nested blocks replace by default; pass merge=true to deep-merge."),
     "read_registers": ("what",
@@ -136,7 +136,7 @@ MERGED = {
     "inspect_symbol": ("what",
         {"size": "sizeof", "type": "lookup_type", "address": "address_of",
          "resolve": "resolve_address", "functions": "list_functions", "variables": "list_variables"},
-        "Symbol / type introspection.",
+        "ELF symbol and type metadata introspection. Prefer read_variable or read_memory to inspect live target values.",
         "what=size(expr) | type(expr) | address(symbol) | resolve(expr) | functions([regex]) | variables([regex])."),
     "typed_memory": ("action",
         {"read": "read_typed_memory", "write": "write_typed_memory"},
@@ -148,11 +148,11 @@ MERGED = {
         "action=policy([mode,add_allow,add_protected]) | audit([limit]). mode=enforce|dry_run."),
     "snapshot": ("scope",
         {"full": "capture_debug_snapshot", "rtos": "capture_rtos_snapshot"},
-        "One-shot diagnostic snapshot.",
+        "Full exportable diagnostic snapshot (including optional logs/project/RTOS). Prefer capture_state for fast halted PC/stack/locals triage.",
         "scope=full([include_project,include_rtos,include_logs,log_limit,project_root]) | rtos."),
     "frame": ("action",
         {"select": "select_frame", "source": "list_source", "variables": "read_frame_variables"},
-        "Stack-frame navigation.",
+        "Stack-frame navigation and per-frame source/locals. Prefer read_call_stack for the full backtrace or capture_state for the innermost frame.",
         "action=select(level) | source([location,count]) | variables([level,include_raw])."),
     "session_diagnostics": ("what",
         {"health": "check_session_health", "events": "get_gdb_events", "server_logs": "get_gdb_server_logs"},
@@ -162,7 +162,7 @@ MERGED = {
         {"describe": "describe_hub", "power": "set_hub_power", "data": "set_hub_data",
          "cycle": "power_cycle_target", "measure": "measure_hub_channel",
          "discover": "discover_hub_map", "dashboard": "hub_dashboard"},
-        "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling.",
+        "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. Prefer reset_target(strategy='cold') for a self-confirming cold reboot with automatic GDB reconnect.",
         "action=describe | power(state[,channel,channels,confirm]) | "
         "data(state[,channel,channels,exclusive,confirm]) | "
         "cycle([channel,channels,off_ms,settle_ms,confirm]) | "

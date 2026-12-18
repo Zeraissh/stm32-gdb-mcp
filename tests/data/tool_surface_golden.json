@@ -43,7 +43,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Validates the link right after connecting: reads CPUID and DBGMCU IDCODE and checks byte order, that a real Cortex-M is present, and that the device matches the expected family (from the profile MCU or the 'expected_family' arg). Run this first to catch endianness/config faults before debugging. Halts the core first (identity reads are unreliable while running); pass halt=false to skip.",
+   "description": "Validates the SWD/GDB link right after session(action=start): reads CPUID and DBGMCU IDCODE and checks byte order, that a real Cortex-M is present, and that the device matches the expected family (from the profile MCU or 'expected_family'). Run this first to catch endianness/config faults before trusting capture_state or memory reads. Halts the core first (identity reads are unreliable while running); pass halt=false to skip.",
    "inputSchema": {
     "properties": {
      "expected_family": {
@@ -70,7 +70,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Lists physical ST-Link, J-Link, and CMSIS-DAP probes currently connected over USB. Preserves serial numbers so multiple identical probes are never silently collapsed.",
+   "description": "Lists physical ST-Link, J-Link, and CMSIS-DAP probes currently connected over USB. Preserves serial numbers so multiple identical probes are never silently collapsed. Call this before session(action=start); use serial(action=ports) for UART/COM ports.",
    "inputSchema": {
     "properties": {
      "session": {
@@ -305,7 +305,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Returns descriptions and complete schemas for full-surface tools, including tools hidden in compact mode.",
+   "description": "Returns descriptions and complete schemas for full-surface tools, including tools hidden in compact mode. Use this before invoking a hidden tool via call/call_read; use mcp_info to check server version, paths, or compact mode.",
    "inputSchema": {
     "properties": {
      "name": {
@@ -351,7 +351,7 @@
     "openWorldHint": true,
     "readOnlyHint": false
    },
-   "description": "Builds firmware with Keil uVision (UV4), CMake, make, CMSIS-Toolbox (cbuild), PlatformIO, Cargo, or a custom command, so the AI can rebuild after a fix. When kind is omitted or 'auto', reuses debug_profile.build if saved, or auto-detects the project's build system against tools installed on this host (returning build_choice_required with candidates when multiple runnable options exist). Returns structured compiler diagnostics alongside the build log tail. Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf.",
+   "description": "Builds firmware with Keil uVision (UV4), CMake, make, CMSIS-Toolbox (cbuild), PlatformIO, Cargo, or a custom command, so the AI can rebuild after a fix. When kind is omitted or 'auto', reuses debug_profile.build if saved, or auto-detects the project's build system against tools installed on this host (returning build_choice_required with candidates when multiple runnable options exist). Returns structured compiler diagnostics alongside the build log tail. Keil emits a .axf (ELF/DWARF) that the debug tools load like any .elf. Prefer flash_and_run(build=true) when you want to build, flash, and run to main in one call.",
    "inputSchema": {
     "properties": {
      "build_dir": {
@@ -447,7 +447,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Loads symbols from an ELF/AXF into the current GDB session WITHOUT flashing. Symbols are per-session, so after a fresh connect or recover_session you need this (or flash_firmware) before symbol breakpoints resolve. Falls back to the debug profile's elf_path if elf_path is omitted.",
+   "description": "Loads symbols from an ELF/AXF into the current GDB session WITHOUT flashing. Symbols are per-session, so after a fresh connect or session(action=recover) you need this (or flash_firmware) before symbol breakpoints resolve. Falls back to the debug profile's elf_path if elf_path is omitted; use flash_firmware or flash_and_run when you want to program target flash too.",
    "inputSchema": {
     "properties": {
      "elf_path": {
@@ -470,7 +470,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Flashes firmware to the target, then by default resets and RUNS it (Keil-style 'Load + Run'). Pass reset_run=false to flash only. ELF and Keil AXF go through GDB load and bring their own symbols. A .bin is programmed by the running server at address (default 0x08000000): OpenOCD 'program <file> <address> verify', or J-Link loadbin plus verifybin. st-util cannot program a raw BIN. After a BIN program, symbols load from the symbols argument, or from the profile elf_path when that is a different file. Refuses (elf_layout_unsupported) an AXF GDB would flash incompletely; convert it with fromelf --bin and flash that .bin.",
+   "description": "Flashes firmware to the target, then by default resets and RUNS it (Keil-style 'Load + Run'). Pass reset_run=false to flash only. ELF and Keil AXF go through GDB load and bring their own symbols. A .bin is programmed by the running server at address (default 0x08000000): OpenOCD 'program <file> <address> verify', or J-Link loadbin plus verifybin. st-util cannot program a raw BIN. After a BIN program, symbols load from the symbols argument, or from the profile elf_path when that is a different file. Refuses (elf_layout_unsupported) an AXF GDB would flash incompletely; convert it with fromelf --bin and flash that .bin. Prefer flash_and_run to stop at main with decoded context, or load_symbols to attach without flashing.",
    "inputSchema": {
     "properties": {
      "address": {
@@ -542,7 +542,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "One-call repro step: set an optional conditional/temporary breakpoint at a location, run, and return the stop event PLUS the decoded backtrace and innermost-frame locals. Collapses set_breakpoint + run + read frame/vars into a single round-trip.",
+   "description": "One-call repro step: set an optional conditional/temporary breakpoint at a location, run, and return the stop event PLUS the decoded backtrace and innermost-frame locals. Collapses breakpoint(action=set) + execution(action=run_and_wait) + capture_state into a single round-trip; use breakpoint + execution separately for multiple persistent breakpoints.",
    "inputSchema": {
     "properties": {
      "condition": {
@@ -584,7 +584,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "One-call 'where am I': decoded core registers + a PC/LR/SP summary, the decoded backtrace, and the innermost-frame locals. The fastest way to get full halted context.",
+   "description": "One-call 'where am I' on a halted core: decoded core registers + a PC/LR/SP summary, the decoded backtrace, and the innermost-frame locals. Fastest way to get halted context; prefer reconstruct_fault_context in a HardFault handler or snapshot(scope='full') when you also need logs, project metadata, or RTOS state.",
    "inputSchema": {
     "properties": {
      "session": {
@@ -685,7 +685,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Reads the value of a C variable currently in scope. Optionally set samples > 1 to sample the variable repeatedly over time and return trend statistics (min, max, avg, delta, changed_count).",
+   "description": "Reads the value of a C variable currently in scope (requires a halted core). Optionally set samples > 1 to sample the variable repeatedly over time and return trend statistics (min, max, avg, delta, changed_count). Prefer expressions for batch assertions/comparisons, or read_memory for raw addresses.",
    "inputSchema": {
     "properties": {
      "interval_ms": {
@@ -719,7 +719,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Reads a block of memory from the target. Returns the raw bytes in memory order, plus value_le -- the same bytes as one little-endian value -- for a 1/2/4/8-byte read. Use value_le for a peripheral register: the raw string arrives least-significant-byte first, so reversing it by hand is where bit positions get misread.",
+   "description": "Reads a block of raw memory from the target (requires a halted core). Returns raw bytes in memory order, plus value_le -- the same bytes as one little-endian value -- for a 1/2/4/8-byte read. Prefer read_peripheral_register for named SVD registers or read_variable for C symbols; use value_le when reading a raw register address.",
    "inputSchema": {
     "properties": {
      "address": {
@@ -750,7 +750,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Writes a value to a specific memory address.",
+   "description": "Writes a value to a specific target memory address (requires a halted core; protected regions like option bytes/IWDG/WWDG are blocked by default). Use call(tool='write_guard', args={'action':'policy', ...}) to allow or dry-run, or call(tool='typed_memory', args={'action':'write', ...}) for explicit 8/16/32/64-bit width.",
    "inputSchema": {
     "properties": {
      "address": {
@@ -781,7 +781,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Reads the call stack as a decoded list of frames {level, func, file, line, addr} plus a one-line summary. Set include_raw=true to also get the raw GDB output.",
+   "description": "Reads the call stack as a decoded list of frames {level, func, file, line, addr} plus a one-line summary (requires a halted core). Set include_raw=true to also get raw GDB output. Prefer capture_state for registers+stack+locals together, or frame to inspect source/locals at a specific level.",
    "inputSchema": {
     "properties": {
      "include_raw": {
@@ -895,7 +895,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Reconstructs the full crash site after a HardFault: decodes fault registers, unwinds the auto-stacked exception frame from MSP/PSP via EXC_RETURN to recover the true faulting PC, resolves it to source file:line, and inspects NVIC active/pending IRQs, SysTick status, and STM32 RCC reset flags (when MCU is known). Run this when halted in a fault handler.",
+   "description": "Reconstructs the full crash site after a HardFault: decodes fault registers, unwinds the auto-stacked exception frame from MSP/PSP via EXC_RETURN to recover the true faulting PC, resolves it to source file:line, and inspects NVIC active/pending IRQs, SysTick status, and STM32 RCC reset flags (when MCU is known). Run this first when halted in a fault handler; use call_read(tool='diagnose_fault') for fault registers only, call_read(tool='analyze_stack') for stack overflow bounds, or call(tool='coredump', args={'action':'capture', ...}) to save an offline core file.",
    "inputSchema": {
     "properties": {
      "mcu": {
@@ -918,7 +918,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Discovers firmware project artifacts such as ELF, map, linker script, SVD, and STM32CubeMX .ioc metadata.",
+   "description": "Discovers firmware project artifacts on disk (ELF/AXF, map, linker script, SVD, STM32CubeMX .ioc, and build systems). Needs no hardware probe; use before debug_profile(action=set) or build_firmware(kind='auto').",
    "inputSchema": {
     "properties": {
      "project_root": {
@@ -941,7 +941,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Reads FreeRTOS state by 'what': 'detect' (check FreeRTOS symbols), 'current_task' (pxCurrentTCB), 'tasks' (ready list: names/priorities/TCB/stack), 'task_lists' (ready/delayed/suspended/deleted), 'queue' or 'mutex' (needs handle = a Queue_t expression), or 'heap' (heap_4/5 usage).",
+   "description": "Reads targeted FreeRTOS state by 'what' (requires a halted core with symbols): 'detect' (check FreeRTOS symbols), 'current_task' (pxCurrentTCB), 'tasks' (ready list: names/priorities/TCB/stack), 'task_lists' (ready/delayed/suspended/deleted), 'queue' or 'mutex' (needs handle = a Queue_t expression), or 'heap' (heap_4/5 usage). Prefer snapshot(scope='rtos') for a combined all-in-one RTOS dump.",
    "inputSchema": {
     "properties": {
      "handle": {
@@ -1014,7 +1014,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Reads one peripheral register, a list of registers, or an entire peripheral from the loaded SVD. Pass peripheral + register for one register, peripheral + registers=['CR1','ISR'] (or dotted registers=['RCC.CR','USART1.ISR']) for several in one call, or peripheral alone to dump every safe-to-read register (skipping write-only and side-effecting data registers like DR/RDR).",
+   "description": "Reads and bitfield-decodes one peripheral register, a list of registers, or an entire peripheral from SVD (auto-discovers installed STM32 SVD files from the profile MCU). Pass peripheral + register for one register, peripheral + registers=['CR1','ISR'] (or dotted registers=['RCC.CR','USART1.ISR']) for several in one call, or peripheral alone to dump every safe-to-read register (skipping write-only/side-effecting DR/RDR). Use read_memory when no SVD is available or you need a raw address.",
    "inputSchema": {
     "properties": {
      "peripheral": {
@@ -2054,7 +2054,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Debug session lifecycle and inspection. action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location]) | stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit]) | list | close(session_id[,stop_adopted]).",
+   "description": "Debug session lifecycle and inspection. Use detect_probe before action=start and self_check right after; prefer flash_and_run for one-call bring-up. action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location]) | stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit]) | list | close(session_id[,stop_adopted]).",
    "inputSchema": {
     "oneOf": [
      {
@@ -2226,7 +2226,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Target execution control. action=continue | halt | run_and_wait([timeout_sec]) | run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over]). step kind=over|into|out|instruction.",
+   "description": "Target execution control. Prefer debug_until for one-call breakpoint+run+backtrace, or flash_and_run after rebuilding. action=continue | halt | run_and_wait([timeout_sec]) | run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over]). step kind=over|into|out|instruction.",
    "inputSchema": {
     "oneOf": [
      {
@@ -2395,7 +2395,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Firmware log capture (rtt|swo|uart). action=start(channel[,port,baudrate,command,args,file,timeout]) | stop(channel) | get(channel[,limit,since_index,clear]) | clear(channel).",
+   "description": "Passive firmware log capture (rtt|swo|uart). Prefer serial for interactive AT or binary request-response frames. action=start(channel[,port,baudrate,command,args,file,timeout]) | stop(channel) | get(channel[,limit,since_index,clear]) | clear(channel).",
    "inputSchema": {
     "oneOf": [
      {
@@ -2525,7 +2525,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Interactive serial / RS-485 / BLE-UART frame exchange and monitoring. action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | close([name,all]) | exchange([name,port,baudrate,framing,idle_gap_ms,dtr,rts,tx_text,tx_hex,append,rx_mode,timeout_ms,expected_len,until,expect,expect_hex,flush_rx]) | send([name,tx_text,tx_hex,append]) | read([name,limit,since_index,clear,wait_ms]).",
+   "description": "Interactive serial / RS-485 / BLE-UART frame exchange and monitoring. Prefer logging(channel=uart) for passive one-way log streams. action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | close([name,all]) | exchange([name,port,baudrate,framing,idle_gap_ms,dtr,rts,tx_text,tx_hex,append,rx_mode,timeout_ms,expected_len,until,expect,expect_hex,flush_rx]) | send([name,tx_text,tx_hex,append]) | read([name,limit,since_index,clear,wait_ms]).",
    "inputSchema": {
     "oneOf": [
      {
@@ -2729,7 +2729,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Breakpoint / watchpoint management. action=set([location,breakpoints,condition,temporary,ignore_count]) | delete([breakpoint_id,breakpoint_ids,all]) | list | watch(location,access_type). access_type=r|w|a.",
+   "description": "Persistent/conditional breakpoint and watchpoint management. Prefer debug_until for a one-shot breakpoint-and-run repro. action=set([location,breakpoints,condition,temporary,ignore_count]) | delete([breakpoint_id,breakpoint_ids,all]) | list | watch(location,access_type). access_type=r|w|a.",
    "inputSchema": {
     "oneOf": [
      {
@@ -2887,7 +2887,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Evaluate C/GDB expressions. action=assert(assertions) | capture([expressions,table]) | compare(expressions,action).",
+   "description": "Batch C/GDB expression assertions and before/after comparisons. Prefer read_variable for one variable or time-series sampling. action=assert(assertions) | capture([expressions,table]) | compare(expressions,action).",
    "inputSchema": {
     "oneOf": [
      {
@@ -3225,7 +3225,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Active debug profile (mcu/elf/svd/probe/build/hub). action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,build,notes,merge]). Nested blocks replace by default; pass merge=true to deep-merge.",
+   "description": "In-memory active debug profile (mcu/elf/svd/probe/build/hub). Use call(tool='debug_config', ...) to load or save YAML files. action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,build,notes,merge]). Nested blocks replace by default; pass merge=true to deep-merge.",
    "inputSchema": {
     "oneOf": [
      {
@@ -3400,7 +3400,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Symbol / type introspection. what=size(expr) | type(expr) | address(symbol) | resolve(expr) | functions([regex]) | variables([regex]).",
+   "description": "ELF symbol and type metadata introspection. Prefer read_variable or read_memory to inspect live target values. what=size(expr) | type(expr) | address(symbol) | resolve(expr) | functions([regex]) | variables([regex]).",
    "inputSchema": {
     "oneOf": [
      {
@@ -3721,7 +3721,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "One-shot diagnostic snapshot. scope=full([include_project,include_rtos,include_logs,log_limit,project_root]) | rtos.",
+   "description": "Full exportable diagnostic snapshot (including optional logs/project/RTOS). Prefer capture_state for fast halted PC/stack/locals triage. scope=full([include_project,include_rtos,include_logs,log_limit,project_root]) | rtos.",
    "inputSchema": {
     "oneOf": [
      {
@@ -3795,7 +3795,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Stack-frame navigation. action=select(level) | source([location,count]) | variables([level,include_raw]).",
+   "description": "Stack-frame navigation and per-frame source/locals. Prefer read_call_stack for the full backtrace or capture_state for the innermost frame. action=select(level) | source([location,count]) | variables([level,include_raw]).",
    "inputSchema": {
     "oneOf": [
      {
@@ -3952,7 +3952,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. action=describe | power(state[,channel,channels,confirm]) | data(state[,channel,channels,exclusive,confirm]) | cycle([channel,channels,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). state=on|off; power/data/cycle require confirm=true while THIS session's own GDB server is live (local mode checks only the calling session; reset_target(strategy=cold) and recover_session are the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack.",
+   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. Prefer reset_target(strategy='cold') for a self-confirming cold reboot with automatic GDB reconnect. action=describe | power(state[,channel,channels,confirm]) | data(state[,channel,channels,exclusive,confirm]) | cycle([channel,channels,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). state=on|off; power/data/cycle require confirm=true while THIS session's own GDB server is live (local mode checks only the calling session; reset_target(strategy=cold) and recover_session are the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack.",
    "inputSchema": {
     "oneOf": [
      {

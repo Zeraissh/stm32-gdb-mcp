@@ -244,8 +244,9 @@ def run_and_wait(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     name="debug_until",
     description="One-call repro step: set an optional conditional/temporary breakpoint at "
                 "a location, run, and return the stop event PLUS the decoded backtrace and "
-                "innermost-frame locals. Collapses set_breakpoint + run + read frame/vars "
-                "into a single round-trip.",
+                "innermost-frame locals. Collapses breakpoint(action=set) + execution(action=run_and_wait) "
+                "+ capture_state into a single round-trip; use breakpoint + execution separately for "
+                "multiple persistent breakpoints.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -273,9 +274,10 @@ def debug_until(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="capture_state",
-    description="One-call 'where am I': decoded core registers + a PC/LR/SP summary, the "
-                "decoded backtrace, and the innermost-frame locals. The fastest way to get "
-                "full halted context.",
+    description="One-call 'where am I' on a halted core: decoded core registers + a PC/LR/SP "
+                "summary, the decoded backtrace, and the innermost-frame locals. Fastest way to "
+                "get halted context; prefer reconstruct_fault_context in a HardFault handler or "
+                "snapshot(scope='full') when you also need logs, project metadata, or RTOS state.",
     inputSchema={"type": "object", "properties": {}}
 ))
 def capture_state(ctx: ToolContext, arguments: dict) -> list[TextContent]:

@@ -83,8 +83,9 @@ def _console_result(resp, **extra) -> list[TextContent]:
 @register(Tool(
     name="read_call_stack",
     description="Reads the call stack as a decoded list of frames "
-                "{level, func, file, line, addr} plus a one-line summary. "
-                "Set include_raw=true to also get the raw GDB output.",
+                "{level, func, file, line, addr} plus a one-line summary (requires a halted core). "
+                "Set include_raw=true to also get raw GDB output. Prefer capture_state for "
+                "registers+stack+locals together, or frame to inspect source/locals at a specific level.",
     inputSchema={
         "type": "object",
         "properties": {

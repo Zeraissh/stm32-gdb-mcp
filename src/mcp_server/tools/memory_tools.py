@@ -44,9 +44,10 @@ def _parse_numeric_sample(raw_value: str) -> int | float | None:
 
 @register(Tool(
     name="read_variable",
-    description="Reads the value of a C variable currently in scope. "
+    description="Reads the value of a C variable currently in scope (requires a halted core). "
                 "Optionally set samples > 1 to sample the variable repeatedly over time "
-                "and return trend statistics (min, max, avg, delta, changed_count).",
+                "and return trend statistics (min, max, avg, delta, changed_count). "
+                "Prefer expressions for batch assertions/comparisons, or read_memory for raw addresses.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -173,11 +174,10 @@ def read_variable(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="read_memory",
-    description="Reads a block of memory from the target. Returns the raw bytes in memory "
-                "order, plus value_le -- the same bytes as one little-endian value -- for a "
-                "1/2/4/8-byte read. Use value_le for a peripheral register: the raw string "
-                "arrives least-significant-byte first, so reversing it by hand is where bit "
-                "positions get misread.",
+    description="Reads a block of raw memory from the target (requires a halted core). Returns "
+                "raw bytes in memory order, plus value_le -- the same bytes as one little-endian "
+                "value -- for a 1/2/4/8-byte read. Prefer read_peripheral_register for named SVD "
+                "registers or read_variable for C symbols; use value_le when reading a raw register address.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -250,7 +250,10 @@ def _little_endian_word(hex_bytes, length):
 
 @register(Tool(
     name="write_memory",
-    description="Writes a value to a specific memory address.",
+    description="Writes a value to a specific target memory address (requires a halted core; "
+                "protected regions like option bytes/IWDG/WWDG are blocked by default). "
+                "Use call(tool='write_guard', args={'action':'policy', ...}) to allow or dry-run, "
+                "or call(tool='typed_memory', args={'action':'write', ...}) for explicit 8/16/32/64-bit width.",
     inputSchema={
         "type": "object",
         "properties": {

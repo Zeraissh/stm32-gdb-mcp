@@ -160,10 +160,12 @@ def load_svd(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 @register(Tool(
     name="read_peripheral_register",
     description=(
-        "Reads one peripheral register, a list of registers, or an entire peripheral from the loaded SVD. "
+        "Reads and bitfield-decodes one peripheral register, a list of registers, or an entire "
+        "peripheral from SVD (auto-discovers installed STM32 SVD files from the profile MCU). "
         "Pass peripheral + register for one register, peripheral + registers=['CR1','ISR'] (or dotted "
         "registers=['RCC.CR','USART1.ISR']) for several in one call, or peripheral alone to dump every "
-        "safe-to-read register (skipping write-only and side-effecting data registers like DR/RDR)."
+        "safe-to-read register (skipping write-only/side-effecting DR/RDR). Use read_memory when no SVD "
+        "is available or you need a raw address."
     ),
     inputSchema={
         "type": "object",

@@ -19,10 +19,11 @@ def detect_rtos(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="read_freertos",
-    description="Reads FreeRTOS state by 'what': 'detect' (check FreeRTOS symbols), 'current_task' "
-                "(pxCurrentTCB), 'tasks' (ready list: names/priorities/TCB/stack), 'task_lists' "
-                "(ready/delayed/suspended/deleted), 'queue' or 'mutex' (needs handle = a Queue_t "
-                "expression), or 'heap' (heap_4/5 usage).",
+    description="Reads targeted FreeRTOS state by 'what' (requires a halted core with symbols): "
+                "'detect' (check FreeRTOS symbols), 'current_task' (pxCurrentTCB), 'tasks' (ready "
+                "list: names/priorities/TCB/stack), 'task_lists' (ready/delayed/suspended/deleted), "
+                "'queue' or 'mutex' (needs handle = a Queue_t expression), or 'heap' (heap_4/5 usage). "
+                "Prefer snapshot(scope='rtos') for a combined all-in-one RTOS dump.",
     inputSchema={
         "type": "object",
         "properties": {
