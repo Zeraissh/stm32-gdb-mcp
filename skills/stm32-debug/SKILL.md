@@ -48,9 +48,14 @@ Drive `stm32-gdb-mcp` as a senior embedded-debug loop:
   / **ST-Link SWD 是独占连接。** 会话活跃时不要启动第二个 OpenOCD/GDB；使用
   `reset_target` 复位。ST-Link 虚拟串口是独立端点，可与 SWD 共存。
 - Follow `suggested_next_actions`. Reach hidden tools with `call` / `call_read`, inspect schemas with
-  `tool_help`, and report an apparent MCP defect with `call(tool="report_issue", ...)`.
+  `tool_help`, and log friction offline with `call(tool="report_issue", args={"mode": "local", ...})`
+  (or `mode="github"` for an apparent MCP defect).
   / 遵循 `suggested_next_actions`；用 `call` / `call_read` 调用隐藏工具、用 `tool_help` 查询 schema，
-  疑似 MCP 缺陷使用 `report_issue`。
+  使用 `report_issue(mode="local")` 离线记入问题本（疑似 MCP 缺陷可用 `mode="github"`）。
+- Use `read_variable(name=..., samples=10, interval_ms=50)` to trend ADC/PID/counter jitter in one call;
+  `reconstruct_fault_context` also decodes STM32 RCC reset flags (IWDG/WWDG/BOR/POR/SW/PIN) and NVIC/SysTick.
+  / 排查 ADC/PID/计数抖动可直接用 `read_variable(samples=..., interval_ms=...)` 一次采样出趋势；
+  `reconstruct_fault_context` 已自动附带 RCC 复位原因与 NVIC/SysTick 状态。
 
 ## Bring-up from ELF / 从 ELF 启动调试
 
@@ -258,7 +263,10 @@ Most dead peripherals reduce to clock, pin mux, or control-register configuratio
 
 大多数外设失效可归结为时钟、引脚复用或控制寄存器配置。
 
-1. Load the profile SVD so registers decode by name. / 加载 profile 中的 SVD。
+1. `read_peripheral_register` auto-discovers installed STM32 SVD files (Keil CMSIS Packs,
+   STM32CubeIDE, `STM32_GDB_MCP_SVD_DIRS`, or project dir) from the profile MCU; load an
+   explicit SVD only when overriding. / `read_peripheral_register` 会按 MCU 自动发现本机 SVD，
+   仅需覆盖时才手动加载。
 2. Check the RCC enable bit first. A clock-gated peripheral often reads zero and cannot
    accept configuration. / 先检查 RCC 使能位；时钟关闭时外设通常读零且配置不生效。
 3. Check GPIO `MODER` and `AFRL`/`AFRH` against the intended pin and AF number. /
