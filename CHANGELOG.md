@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-18
+
+### Compact surface refinement, tool disambiguation & Glama containerization / Compact 工具面再收敛、工具消歧描述与 Glama 容器支持 (#99, #100)
+
+- Refined compact mode from 34 to **27 non-overlapping core tools** by moving 7 overlapping secondary tools (`read_call_stack`, `frame`, `snapshot`, `expressions`, `inspect_symbol`, `load_symbols`, `flash_firmware`) behind `call` / `call_read` while keeping 100% backwards compatibility across full mode and `call`. /
+  将 compact 模式从 34 工具进一步收敛至 **27 个无重叠核心工具**（7 个重叠二级工具移入 `call` / `call_read` 隐藏层，全量模式与 `call` 保持 100% 兼容）。
+- Added concise sibling-disambiguation hints (`Prefer X over Y when ...`) across all core tools to improve LLM tool selection accuracy and Glama TDQS ratings, and added `glama.json`, minimal compact-mode `Dockerfile`, and `.dockerignore`. /
+  为全部核心工具补齐简洁的兄弟工具边界消歧描述，提升 Agent 选工具准确率与 Glama TDQS 评分，并新增 `glama.json`、compact 模式 `Dockerfile` 与 `.dockerignore`。
+
 ## [0.17.0] - 2026-12-17
 
 ### Environment-aware firmware builds, diagnostics & one-call build+flash / 自动构建探测、源码级编译诊断与一键编烧 (#88, #89, #94)
