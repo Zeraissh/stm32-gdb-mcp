@@ -81,12 +81,23 @@ def configure_debug_freeze(ctx: ToolContext, arguments: dict) -> list[TextConten
     name="reconstruct_fault_context",
     description="Reconstructs the full crash site after a HardFault: decodes fault "
                 "registers, unwinds the auto-stacked exception frame from MSP/PSP via "
-                "EXC_RETURN to recover the true faulting PC, and resolves it to source "
-                "file:line. Run this when halted in a fault handler.",
-    inputSchema={"type": "object", "properties": {}}
+                "EXC_RETURN to recover the true faulting PC, resolves it to source "
+                "file:line, and inspects NVIC active/pending IRQs, SysTick status, and "
+                "STM32 RCC reset flags (when MCU is known). Run this when halted in a "
+                "fault handler.",
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "mcu": {
+                "type": "string",
+                "description": "Optional STM32 part/family (e.g. 'STM32F407VG') for RCC reset-flag decoding; defaults to debug profile MCU.",
+            }
+        },
+    }
 ))
 def reconstruct_fault_context(ctx: ToolContext, arguments: dict) -> list[TextContent]:
-    context = build_fault_context(ctx.gdb_client)
+    mcu = arguments.get("mcu") or ctx.debug_profile.get().get("mcu")
+    context = build_fault_context(ctx.gdb_client, mcu=mcu)
     return [content_success(
         context,
         suggested_next_actions=["list_source", "read_frame_variables", "read_call_stack"],

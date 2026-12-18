@@ -1,6 +1,8 @@
 """Memory, variable, and expression tools (guarded writes, typed access, tracking,
 expression experiments, DWT cycle counting, and statistical PC profiling)."""
 
+import time
+
 from mcp.types import TextContent, Tool
 
 from ..debug_experiments import (
@@ -20,43 +22,151 @@ from ._helpers import core_state
 from .context import ToolContext
 from .registry import register
 
+_MAX_VARIABLE_SAMPLES = 200
+_MAX_SAMPLE_INTERVAL_MS = 5000
+
+
+def _parse_numeric_sample(raw_value: str) -> int | float | None:
+    """Parse a GDB formatted scalar value into int/float when possible."""
+    text = str(raw_value).strip()
+    if not text:
+        return None
+    token = text.split()[0].rstrip(",")
+    try:
+        return int(token, 0)
+    except ValueError:
+        pass
+    try:
+        return float(token)
+    except ValueError:
+        return None
+
 
 @register(Tool(
     name="read_variable",
-    description="Reads the value of a C variable currently in scope.",
+    description="Reads the value of a C variable currently in scope. "
+                "Optionally set samples > 1 to sample the variable repeatedly over time "
+                "and return trend statistics (min, max, avg, delta, changed_count).",
     inputSchema={
         "type": "object",
         "properties": {
-            "name": {"type": "string", "description": "Name of the variable to read."}
+            "name": {"type": "string", "description": "Name of the variable to read."},
+            "samples": {
+                "type": "integer",
+                "description": f"Number of samples to collect (default 1, max {_MAX_VARIABLE_SAMPLES}). When > 1, returns series and trend statistics.",
+            },
+            "interval_ms": {
+                "type": "integer",
+                "description": f"Delay between samples in milliseconds when samples > 1 (default 50, 0..{_MAX_SAMPLE_INTERVAL_MS}).",
+            },
         },
         "required": ["name"]
     }
 ))
 def read_variable(ctx: ToolContext, arguments: dict) -> list[TextContent]:
-    resp = ctx.gdb_client.read_variable(arguments["name"])
-    value = decode_evaluated_value(resp)
-    if value is None:
-        # GDB usually says exactly what went wrong ("No symbol \"foo\" in current
-        # context."). Overwriting that with a guess about target state sent agents
-        # to halt the core and reload symbols for what was a quoting bug (issue #38).
-        gdb_error = find_mi_error(resp)
-        if gdb_error:
-            return [content_error(
-                f"GDB could not evaluate {arguments['name']!r}: {gdb_error}",
-                code="gdb_error",
-                raw_response=resp,
-                suggested_next_actions=["inspect_symbol", "load_symbols"],
-            )]
+    name = arguments["name"]
+    samples = arguments.get("samples", 1)
+    if not isinstance(samples, int) or isinstance(samples, bool) or samples < 1 or samples > _MAX_VARIABLE_SAMPLES:
         return [content_error(
-            f"No value returned for expression {arguments['name']!r}. Target may be running or symbols may be missing.",
-            code="no_value_returned",
+            f"'samples' must be an integer between 1 and {_MAX_VARIABLE_SAMPLES}.",
+            code="invalid_argument",
+        )]
+    interval_ms = arguments.get("interval_ms", 50)
+    if not isinstance(interval_ms, int) or isinstance(interval_ms, bool) or interval_ms < 0 or interval_ms > _MAX_SAMPLE_INTERVAL_MS:
+        return [content_error(
+            f"'interval_ms' must be an integer between 0 and {_MAX_SAMPLE_INTERVAL_MS}.",
+            code="invalid_argument",
+        )]
+
+    if samples == 1:
+        resp = ctx.gdb_client.read_variable(name)
+        value = decode_evaluated_value(resp)
+        if value is None:
+            # GDB usually says exactly what went wrong ("No symbol \"foo\" in current
+            # context."). Overwriting that with a guess about target state sent agents
+            # to halt the core and reload symbols for what was a quoting bug (issue #38).
+            gdb_error = find_mi_error(resp)
+            if gdb_error:
+                return [content_error(
+                    f"GDB could not evaluate {name!r}: {gdb_error}",
+                    code="gdb_error",
+                    raw_response=resp,
+                    suggested_next_actions=["inspect_symbol", "load_symbols"],
+                )]
+            return [content_error(
+                f"No value returned for expression {name!r}. Target may be running or symbols may be missing.",
+                code="no_value_returned",
+                raw_response=resp,
+                suggested_next_actions=["halt_execution", "load_symbols", "expressions"],
+                core_state=core_state(ctx.gdb_client),
+            )]
+        return [content_success(
+            {"message": "Variable read", "name": name, "value": value},
             raw_response=resp,
-            suggested_next_actions=["halt_execution", "load_symbols", "expressions"],
             core_state=core_state(ctx.gdb_client),
         )]
+
+    t0 = time.monotonic()
+    series: list[dict] = []
+    last_resp = None
+    for idx in range(samples):
+        if idx > 0 and interval_ms > 0:
+            time.sleep(interval_ms / 1000.0)
+        resp = ctx.gdb_client.read_variable(name)
+        last_resp = resp
+        value = decode_evaluated_value(resp)
+        if value is None:
+            gdb_error = find_mi_error(resp)
+            if gdb_error:
+                return [content_error(
+                    f"GDB could not evaluate {name!r} on sample {idx + 1}/{samples}: {gdb_error}",
+                    code="gdb_error",
+                    raw_response=resp,
+                    suggested_next_actions=["inspect_symbol", "load_symbols"],
+                )]
+            return [content_error(
+                f"No value returned for expression {name!r} on sample {idx + 1}/{samples}.",
+                code="no_value_returned",
+                raw_response=resp,
+                suggested_next_actions=["halt_execution", "load_symbols", "expressions"],
+                core_state=core_state(ctx.gdb_client),
+            )]
+        series.append({
+            "index": idx,
+            "elapsed_ms": round((time.monotonic() - t0) * 1000.0, 2),
+            "value": value,
+        })
+
+    duration_ms = round((time.monotonic() - t0) * 1000.0, 2)
+    raw_values = [item["value"] for item in series]
+    changed_count = sum(1 for a, b in zip(raw_values, raw_values[1:], strict=False) if a != b)
+    unique_count = len(set(raw_values))
+    data: dict = {
+        "message": "Variable sampled",
+        "name": name,
+        "value": raw_values[-1],
+        "first": raw_values[0],
+        "last": raw_values[-1],
+        "samples_requested": samples,
+        "samples_collected": len(series),
+        "interval_ms": interval_ms,
+        "duration_ms": duration_ms,
+        "unique_values_count": unique_count,
+        "changed_count": changed_count,
+        "constant": unique_count == 1,
+        "series": series,
+    }
+    numeric = [_parse_numeric_sample(v) for v in raw_values]
+    if all(n is not None for n in numeric):
+        nums = [n for n in numeric if n is not None]
+        data["min"] = min(nums)
+        data["max"] = max(nums)
+        data["avg"] = round(sum(nums) / len(nums), 6)
+        data["delta"] = nums[-1] - nums[0]
+
     return [content_success(
-        {"message": "Variable read", "name": arguments["name"], "value": value},
-        raw_response=resp,
+        data,
+        raw_response=last_resp,
         core_state=core_state(ctx.gdb_client),
     )]
 
