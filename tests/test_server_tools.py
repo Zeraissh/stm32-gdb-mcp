@@ -147,7 +147,8 @@ def test_renamed_tool_error_points_to_new_name():
     # issue #5: agent called the old logging name after consolidation.
     payload = _payload(asyncio.run(handle_call_tool("start_uart_logging", {"port": "COM3"})))
     assert payload["error"]["code"] == "unknown_tool"
-    assert 'start_logging(channel="uart")' in payload["error"]["message"]
+    # The message names the CURRENT family form, not the intermediate start_logging name.
+    assert 'logging(action=start, channel="uart")' in payload["error"]["message"]
 
 
 def test_missing_required_argument_gives_clear_error():
@@ -1067,7 +1068,7 @@ def test_compact_mode_exposes_small_core_with_call(monkeypatch):
         assert hidden not in names
     assert "run_pipeline" not in names         # design tools stay behind call / DESIGN=1
     # Full mode exposes the complete consolidated surface without a brittle fixed count.
-    monkeypatch.delenv("STM32_GDB_MCP_COMPACT")
+    monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "0")
     full_names = {tool.name for tool in asyncio.run(handle_list_tools())}
     assert names < full_names
 
@@ -3460,7 +3461,7 @@ def test_batch_states_an_identical_remediation_once_instead_of_per_step():
     payload = _payload(asyncio.run(handle_call_tool("batch", {"steps": steps})))
 
     # ~250 chars of identical guidance x N steps was most of the payload.
-    assert "start_debug_session" in payload["error"]["message"]
+    assert "session(action=start)" in payload["error"]["message"]
     for result in payload["data"]["results"]:
         assert result["error"]["message"] == "(see the batch error above)"
         assert result["error"]["code"] == "no_session"  # per-step code survives
@@ -4058,7 +4059,7 @@ def test_mcp_info_identifies_the_running_build_with_nothing_connected(monkeypatc
 
     from mcp_server import __version__
 
-    monkeypatch.delenv("STM32_GDB_MCP_COMPACT", raising=False)
+    monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "0")
 
     payload = _payload(asyncio.run(handle_call_tool("mcp_info", {})))
 

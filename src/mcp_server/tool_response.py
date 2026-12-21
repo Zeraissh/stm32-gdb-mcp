@@ -1,5 +1,4 @@
 import json
-import os
 from collections.abc import Sequence
 
 from mcp.types import CallToolResult, TextContent
@@ -31,6 +30,8 @@ OUTPUT_SCHEMA = {
         # no way to notice the core was stopped until some unrelated instrument
         # (a serial capture, a frozen tick counter) went quiet (issue #33).
         "core_state": {"enum": ["running", "halted"]},
+        # Arguments the call carried that the tool ignored (see arg_validation).
+        "warnings": {"type": "array", "items": {"type": "string"}},
     },
     "required": ["ok"],
     "additionalProperties": False,
@@ -39,25 +40,41 @@ OUTPUT_SCHEMA = {
 
 def verbose_raw_responses() -> bool:
     """Raw GDB/MI records ride along on successful results only when opted in."""
-    return bool(os.environ.get("STM32_GDB_MCP_VERBOSE"))
+    from .env_flags import verbose_mode_enabled
+
+    return verbose_mode_enabled()
+
+
+def _canonical_message(container):
+    """Copy of an error/data dict whose ``message`` uses current tool names."""
+    if not isinstance(container, dict) or not isinstance(container.get("message"), str):
+        return container
+    from .tool_surface import canonicalize_text
+
+    rewritten = canonicalize_text(container["message"])
+    if rewritten == container["message"]:
+        return container
+    return {**container, "message": rewritten}
 
 
 def _envelope(ok: bool, data=None, error=None, raw_response=None, suggested_next_actions=None,
               core_state=None) -> dict:
     response: dict = {"ok": ok}
     if data is not None:
-        response["data"] = data
+        response["data"] = _canonical_message(data)
     if error is not None:
-        response["error"] = error
+        response["error"] = _canonical_message(error)
     if raw_response is not None:
         response["raw_response"] = raw_response
     if suggested_next_actions:
-        from .tool_surface import canonicalize_suggested_action
+        from .tool_surface import tool_ref
 
         seen: set[str] = set()
         normalized: list[str] = []
         for item in suggested_next_actions:
-            canon = canonicalize_suggested_action(item)
+            # Family form for legacy names, and call/call_read form for tools the
+            # client cannot see -- a suggestion the agent cannot send is noise.
+            canon = tool_ref(item)
             if canon not in seen:
                 seen.add(canon)
                 normalized.append(canon)
@@ -111,6 +128,18 @@ def call_tool_result(content: Sequence[TextContent]) -> CallToolResult:
 
 def parse_content_text(content: TextContent) -> dict:
     return json.loads(content.text)
+
+
+def with_warnings(content: Sequence[TextContent], warnings: Sequence[str]) -> list[TextContent]:
+    """Attach ``warnings`` to the envelope in ``content[0]`` (no-op when empty or unparsable)."""
+    if not warnings or not content:
+        return list(content)
+    try:
+        payload = parse_content_text(content[0])
+    except (ValueError, AttributeError):
+        return list(content)
+    payload["warnings"] = [*payload.get("warnings", []), *warnings]
+    return [TextContent(type="text", text=_dump(payload)), *content[1:]]
 
 
 def error_response(message: str, code: str | None = None, raw_response=None,

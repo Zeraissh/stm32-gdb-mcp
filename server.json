@@ -22,7 +22,7 @@
       "environmentVariables": [
         {
           "name": "STM32_GDB_MCP_COMPACT",
-          "description": "Set to 1 to expose only the core tools; every other tool stays reachable through call(tool, args).",
+          "description": "Compact mode (default 1) lists only the core tools; every other tool stays reachable through call(tool, args). Set to 0/false/off to list the full catalog.",
           "isRequired": false,
           "default": "1"
         }

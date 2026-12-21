@@ -132,7 +132,7 @@ def set_breakpoint(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 @register(Tool(
     name="list_breakpoints",
     description="Lists breakpoints with their HIT COUNTS. A hit_count of 0 means the code "
-                "path was never reached — so a run_and_wait timeout means the precondition "
+                "path was never reached — so an execution(action=run_and_wait) timeout means the precondition "
                 "(a flag/state) to get there was not satisfied. Use this instead of retrying.",
     inputSchema={"type": "object", "properties": {}}
 ))

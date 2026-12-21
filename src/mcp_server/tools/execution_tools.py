@@ -225,7 +225,7 @@ def halt_execution(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     name="run_and_wait",
     description="Resumes the target and waits, returning a structured stop event "
                 "(reason, symbolized frame, breakpoint id, signal) or a timeout. "
-                "Use this instead of continue_execution + polling to close the debug loop.",
+                "Use this instead of execution(action=continue) + polling to close the debug loop.",
     inputSchema={
         "type": "object",
         "properties": {

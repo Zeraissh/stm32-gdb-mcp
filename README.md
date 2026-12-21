@@ -77,7 +77,8 @@ and `tool_help` exposes full schemas.
 
 `deploy.py` installs the server, writes the IDE's MCP config, and drops a project-aware rules
 file into your firmware project. Per-client config snippets and the rules template are in
-[`docs/install-ides.md`](docs/install-ides.md). Compact mode is on by default.
+[`docs/install-ides.md`](docs/install-ides.md). Compact mode is on by default; set
+`STM32_GDB_MCP_COMPACT=0` to list the full catalog.
 PyPI/console installs also expose `stm32-gdb-mcp-check-env`, `stm32-gdb-mcp-install`,
 `stm32-gdb-mcp-deploy`, and `stm32-gdb-mcp-digest` (local flight-recorder & issue digest).
 

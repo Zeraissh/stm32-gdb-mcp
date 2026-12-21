@@ -460,7 +460,7 @@ def detect_probe(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     description="Returns the correct OpenOCD server_args for an MCU family + probe (e.g. "
                 "STM32L431 + stlink -> ['-f','interface/stlink.cfg','-f','target/stm32l4x.cfg']) "
                 "and validates the config files exist in OpenOCD's bundled scripts dir. Call "
-                "this to get start_debug_session args — do NOT search the disk for .cfg files.",
+                "this to get session(action=start) args — do NOT search the disk for .cfg files.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -525,7 +525,7 @@ def set_adapter_speed(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     name="recover_session",
     description="Recovers a dropped or wedged session: cleanly tears down the GDB client and "
                 "server, then restarts the server (with retry/backoff for a busy probe) using "
-                "the last start_debug_session arguments and reconnects. Use after a "
+                "the last session(action=start) arguments and reconnects. Use after a "
                 "probe_unavailable or connection_lost error. When a programmable USB hub is "
                 "configured (debug_profile hub.channel), a retry that cannot fix the probe "
                 "escalates to toggling its USB data lines and then power-cycling the port -- "
@@ -718,7 +718,7 @@ def get_gdb_server_logs(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     name="list_sessions",
     description="Lists all debug target sessions (the 'default' one plus any named) with "
                 "their liveness and port. To debug MULTIPLE boards at once, pass a 'session' "
-                "argument (any string) to any tool — e.g. start_debug_session(session='rackA', "
+                "argument (any string) to any tool — e.g. session(action=start, session='rackA', "
                 "...) — and each gets fully isolated state.",
     inputSchema={"type": "object", "properties": {}}
 ))

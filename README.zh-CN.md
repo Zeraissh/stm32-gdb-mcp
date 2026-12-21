@@ -62,7 +62,7 @@ uvx stm32-gdb-mcp          # 任意 MCP 客户端：command "uvx", args ["stm32-
 | **Cursor / VS Code / Codex / Windsurf / Trae** | `python scripts/deploy.py --project "<固件目录>" --ide vscode,cursor` |
 | **手动配置**（任意 MCP 客户端） | `pip install stm32-gdb-mcp`，再将客户端指向 `stm32-gdb-mcp` |
 
-`deploy.py` 会安装服务器、写入 IDE 的 MCP 配置，并在固件项目中生成带项目上下文的规则文件。各客户端配置片段和规则模板见 [`docs/install-ides.zh-CN.md`](docs/install-ides.zh-CN.md)。默认启用 compact 模式；PyPI/console 安装还会提供 `stm32-gdb-mcp-check-env`、`stm32-gdb-mcp-install`、`stm32-gdb-mcp-deploy` 和 `stm32-gdb-mcp-digest`（本地飞行记录仪与问题本复盘 CLI）。
+`deploy.py` 会安装服务器、写入 IDE 的 MCP 配置，并在固件项目中生成带项目上下文的规则文件。各客户端配置片段和规则模板见 [`docs/install-ides.zh-CN.md`](docs/install-ides.zh-CN.md)。默认启用 compact 模式（设置 `STM32_GDB_MCP_COMPACT=0` 可列出完整目录）；PyPI/console 安装还会提供 `stm32-gdb-mcp-check-env`、`stm32-gdb-mcp-install`、`stm32-gdb-mcp-deploy` 和 `stm32-gdb-mcp-digest`（本地飞行记录仪与问题本复盘 CLI）。
 
 `stm32-gdb-mcp-check-env --json` 还会报告当前导入模块的版本/路径、已安装发行版本、全部 console script 以及本机可用的编译工具链；安装字段发生漂移时，使用 `stm32-gdb-mcp-deploy --upgrade` 修复。
 

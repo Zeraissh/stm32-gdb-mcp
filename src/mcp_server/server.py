@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import logging
 import os
@@ -14,6 +15,7 @@ from mcp.types import CallToolResult, TextContent, Tool
 
 from . import process_guard as _process_guard
 from . import resources_prompts as _resources_prompts
+from .arg_validation import check_arguments as _check_arguments
 
 # Composites look statically unused once their handlers move to domain modules, but they
 # must stay module globals: _make_context reads them via globals() on every dispatch so
@@ -49,10 +51,11 @@ from .profile_memory import remembered_config as _remembered_config
 from .profile_memory import restore_enabled as _restore_enabled
 from .scenario import load_scenario, replay_scenario, step_summary
 from .serial_comm import SerialChannelManager
-from .server_metadata import SERVER_INSTRUCTIONS
+from .server_metadata import render_server_instructions
 from .session_journal import SessionJournal
 from .svd_parser import SVDParser
 from .tool_response import call_tool_result, content_error, content_success
+from .tool_response import with_warnings as _with_warnings
 from .tool_surface import (
     MERGED as _MERGED,
 )
@@ -82,7 +85,7 @@ from .tracker import VariableTracker
 
 _load_tool_modules()  # populate the tool registry (schema + handler per domain module)
 
-server = Server("stm32-gdb-mcp", instructions=SERVER_INSTRUCTIONS)
+server = Server("stm32-gdb-mcp", instructions=render_server_instructions())
 gdb_manager = GdbServerManager()
 gdb_client = GdbClientManager()
 svd_parser = SVDParser()
@@ -105,6 +108,7 @@ _design = {"current": None, "last_render": None}  # FrameworkPlan + last render 
 _spec = {"current": None}  # translated product spec (spec_model -> design params) for the default session
 _reported_issues: dict[str, str] = {}  # fingerprint -> issue url (in-session dedup)
 _tool_catalog: dict[str, Tool] = {}
+_base_catalog: dict[str, Tool] = {}
 
 # Phase 3: named per-target sessions for multi-board / CI. The "default" session reuses
 # the module globals above (single-target back-compat + existing tests); named sessions get
@@ -338,9 +342,9 @@ async def handle_get_prompt(name: str, arguments: dict[str, str] | None = None):
     return _resources_prompts.get_prompt(name, arguments)
 
 
-@server.list_tools()
-async def handle_list_tools() -> list[Tool]:
-    global _tool_catalog
+def _build_tool_catalogs() -> list[Tool]:
+    """Assemble the advertised surface and refresh both catalogs; returns the full advertised list."""
+    global _tool_catalog, _base_catalog
     _tools = [
         # --- Step 4: Basic Control and Flashing ---
         # (start_debug_session .. set_adapter_speed moved to tools/session_tools.py)
@@ -413,9 +417,10 @@ async def handle_list_tools() -> list[Tool]:
         Tool(
             name="call",
             description="Invoke ANY stm32-gdb-mcp tool by name — including one that is NOT in your "
-                        "current tool list (clients with tool-count limits may hide some). Use this to "
-                        "reach e.g. start_debug_session when it isn't directly listed: "
-                        "call(tool='start_debug_session', args={...}). Returns that tool's result.",
+                        "current tool list (compact mode and clients with tool-count limits hide some). "
+                        "Use this to reach e.g. snapshot when it isn't directly listed: "
+                        "call(tool='snapshot', args={'scope': 'full'}). Prefer call_read for reads. "
+                        "Returns that tool's result.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -521,14 +526,28 @@ async def handle_list_tools() -> list[Tool]:
     missing = [n for n in _TOOL_ORDER if n not in by_name]
     assert not missing, f"tools in TOOL_ORDER with no schema (inline or registered): {missing}"
     _tools = [by_name[tool_name] for tool_name in _TOOL_ORDER]
-    # Compact mode (STM32_GDB_MCP_COMPACT=1): expose only a small core so nothing gets
+    # Compact mode (default; STM32_GDB_MCP_COMPACT=0 disables it): expose only a small core so nothing gets
     # truncated under tight client tool-count caps. Every other tool is still reachable
     # via call(tool, args).
     advertised = _advertised_tools(_tools)
     _tool_catalog = {tool.name: tool for tool in advertised}
+    # Every single tool, including the ones merged into families: argument checks
+    # validate a family call against the schema of the action it selects.
+    _base_catalog = {tool.name: tool for tool in _tools}
+    return advertised
+
+
+def _ensure_tool_catalogs() -> None:
+    if not _base_catalog:
+        _build_tool_catalogs()
+
+
+@server.list_tools()
+async def handle_list_tools() -> list[Tool]:
+    advertised = _build_tool_catalogs()
     # Compact mode hides everything outside the debug loop. Design tools
     # (netlist, clocks, acceptance) stay unlisted unless STM32_GDB_MCP_DESIGN=1.
-    # The catalog above keeps the full surface so tool_help and call still work.
+    # The catalog keeps the full surface so tool_help and call still work.
     return [t for t in advertised if _client_visible(t.name)]
 
 
@@ -647,7 +666,15 @@ def _read_only_refusal_detail(inner: object, inner_args: object, *, missing_msg:
     return f"'{inner}' is not a read-only tool."
 
 
-@server.call_tool()
+# validate_input=False: the SDK's check answered with a protocol error outside the
+# envelope and never looked at argument names; check_arguments below replaces it.
+# SDKs older than the keyword (the 1.7 floor) do not validate input at all.
+_CALL_TOOL_OPTIONS = (
+    {"validate_input": False} if "validate_input" in inspect.signature(Server.call_tool).parameters else {}
+)
+
+
+@server.call_tool(**_CALL_TOOL_OPTIONS)
 async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
     if arguments is None:
         arguments = {}
@@ -699,8 +726,11 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
                 suggested_next_actions=["call", "tool_help"])])
         return await handle_call_tool(inner, _with_forwarded_session(arguments, inner_args or {}))
 
+    _ensure_tool_catalogs()
+    check = _check_arguments(name, arguments, catalog=_tool_catalog, base_catalog=_base_catalog)
+
     sid = arguments.get("session") or "default"
-    if sid != "default":
+    if sid != "default" and check.error is None:
         session_manager.get(sid)  # create on the loop thread (race-free) before threading out
     lock = _lock_for_session(sid)
     start = time.monotonic()
@@ -714,7 +744,10 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
 
     # GDB dispatch is synchronous and blocking (pipe IO, TCP port polling, multi-second waits
     # like run_and_wait/verify_flash); run it off the event loop so the loop stays responsive.
-    result = await asyncio.to_thread(_locked_dispatch)
+    if check.error is not None:
+        result = check.error  # nothing ran; still journaled below as friction evidence
+    else:
+        result = _with_warnings(await asyncio.to_thread(_locked_dispatch), check.warnings)
     duration_ms = round((time.monotonic() - start) * 1000, 1)
     await asyncio.to_thread(_report_hub_sessions)
 

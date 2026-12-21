@@ -26,11 +26,11 @@ def _dump_tools():
 
 
 def _current_surface(monkeypatch):
-    monkeypatch.delenv("STM32_GDB_MCP_COMPACT", raising=False)
+    monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "0")
     full = _dump_tools()
     monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "1")
     compact_names = [tool["name"] for tool in _dump_tools()]
-    monkeypatch.delenv("STM32_GDB_MCP_COMPACT", raising=False)
+    monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "0")
     return {"tools": full, "compact_names": compact_names}
 
 

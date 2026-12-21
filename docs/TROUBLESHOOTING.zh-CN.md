@@ -37,7 +37,7 @@
 
 ## Compact 模式与工具发现
 
-在 MCP 服务器环境中设置 `STM32_GDB_MCP_COMPACT=1`。compact 模式展示调试闭环所需的核心工具（会话、构建烧录、执行控制、断点、状态检查、故障诊断、RTOS、日志、串口、USB Hub、批处理/call），其余调试工具仍可通过 `call` / `call_read` 调用、通过 `tool_help` 查询。删除 `STM32_GDB_MCP_COMPACT` 会展示调试工具的完整目录。网表、时钟树、框架生成和验收工具仍需 `STM32_GDB_MCP_DESIGN=1` 才会出现在列表中；不设置时 `call` 仍可调用。修改环境变量后需重启客户端。若工具列表还没出来就发现失败，请读系统临时目录中的 `stm32-gdb-mcp/startup.log`。
+compact 模式默认开启（未设置 `STM32_GDB_MCP_COMPACT` 或设为 `1`），展示调试闭环所需的核心工具（会话、构建烧录、执行控制、断点、状态检查、故障诊断、RTOS、日志、串口、USB Hub、批处理/call），其余调试工具仍可通过 `call` / `call_read` 调用、通过 `tool_help` 查询。设置 `STM32_GDB_MCP_COMPACT=0`（或 `false` / `off`）会展示调试工具的完整目录。网表、时钟树、框架生成和验收工具仍需 `STM32_GDB_MCP_DESIGN=1` 才会出现在列表中；不设置时 `call` 仍可调用。修改环境变量后需重启客户端。若工具列表还没出来就发现失败，请读系统临时目录中的 `stm32-gdb-mcp/startup.log`。
 
 ```json
 "stm32-gdb-mcp": {

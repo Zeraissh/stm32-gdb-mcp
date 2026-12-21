@@ -61,7 +61,7 @@ def test_restore_can_be_disabled(tmp_path, monkeypatch):
 
 def test_design_tools_stay_unlisted_until_requested_and_remain_callable(monkeypatch):
     monkeypatch.delenv("STM32_GDB_MCP_DESIGN", raising=False)
-    monkeypatch.delenv("STM32_GDB_MCP_COMPACT", raising=False)
+    monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "0")
     names = {tool.name for tool in asyncio.run(handle_list_tools())}
 
     assert "session" in names

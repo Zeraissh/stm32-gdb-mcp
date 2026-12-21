@@ -77,16 +77,16 @@ schema with `tool_help`.
 ## Hypothesis and verification / 假设与验证
 
 - `debug_until`: condition trap, run, and decoded context / 条件陷阱、运行和解码上下文
-- `run_for_duration`
+- `execution(action=run_for_duration)`
 - `expressions(action=capture|assert|compare)`
 - `track_variable(action=start|stop|get)`
 - `breakpoint(action=watch)`
 
-`run_for_duration(sample={"interval_ms": 500, "expressions": [...]})` uses best-effort
+`execution(action=run_for_duration, sample={"interval_ms": 500, "expressions": [...]})` uses best-effort
 debugger polling. It is not high-speed trace; use SWO or a firmware ring buffer when timing
 must be preserved or capture rate guaranteed.
 
-`run_for_duration(..., sample=...)` 是尽力而为的调试器轮询，并非高速追踪。需要保持严格时序或
+`execution(action=run_for_duration, ..., sample=...)` 是尽力而为的调试器轮询，并非高速追踪。需要保持严格时序或
 保证采样率时，请使用 SWO 或固件环形缓冲。
 
 ## Programmable USB hub (optional `[hub]` extra) / 可编程 USB Hub（可选 `[hub]` extra）
@@ -98,7 +98,7 @@ must be preserved or capture rate guaranteed.
   while a live GDB server is on that channel / 断开或恢复单口（`channel`）或多口（`channels=[...]`）电源与数据线；默认模式或该通道有活跃 GDB 时需 `confirm=true`
 - `hub(action=discover, apply=true)`: map probes to channels / 映射探针与通道
 - `hub(action=dashboard)`: URL of a read-only live dashboard / 只读实时看板地址
-- `recover_session(escalate=true, deep=false)`: soft retry → data toggle → power cycle /
+- `session(action=recover, escalate=true, deep=false)`: soft retry → data toggle → power cycle /
   软重试 → 切数据线 → 断电重启
 - `reset_target(strategy="cold")`: power-cycle cold boot; check `browned_out` /
   断电冷启动，检查 `browned_out`
@@ -120,6 +120,6 @@ must be preserved or capture rate guaranteed.
 
 - `run_scenario`, `batch(steps=..., parallel=true|false)`, `batch_read(steps=...)` (prompt-free
   read-only batching / 免审批弹窗的只读批量调用)
-- `get_session(view=journal|timeline|metrics)`, `clear_session_journal`
+- `session(action=get, view=journal|timeline|metrics)`, `clear_session_journal`
 - `export_debug_report`, `report_issue`
 - `tool_help(name=...|query=...)`, `mcp_info`, `call(tool=..., args=...)`, `call_read(tool=..., args=...)`

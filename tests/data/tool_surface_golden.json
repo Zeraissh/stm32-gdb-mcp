@@ -82,7 +82,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Returns the correct OpenOCD server_args for an MCU family + probe (e.g. STM32L431 + stlink -> ['-f','interface/stlink.cfg','-f','target/stm32l4x.cfg']) and validates the config files exist in OpenOCD's bundled scripts dir. Call this to get start_debug_session args \u2014 do NOT search the disk for .cfg files.",
+   "description": "Returns the correct OpenOCD server_args for an MCU family + probe (e.g. STM32L431 + stlink -> ['-f','interface/stlink.cfg','-f','target/stm32l4x.cfg']) and validates the config files exist in OpenOCD's bundled scripts dir. Call this to get session(action=start) args \u2014 do NOT search the disk for .cfg files.",
    "inputSchema": {
     "properties": {
      "mcu": {
@@ -238,7 +238,7 @@
     "openWorldHint": true,
     "readOnlyHint": false
    },
-   "description": "Invoke ANY stm32-gdb-mcp tool by name \u2014 including one that is NOT in your current tool list (clients with tool-count limits may hide some). Use this to reach e.g. start_debug_session when it isn't directly listed: call(tool='start_debug_session', args={...}). Returns that tool's result.",
+   "description": "Invoke ANY stm32-gdb-mcp tool by name \u2014 including one that is NOT in your current tool list (compact mode and clients with tool-count limits hide some). Use this to reach e.g. snapshot when it isn't directly listed: call(tool='snapshot', args={'scope': 'full'}). Prefer call_read for reads. Returns that tool's result.",
    "inputSchema": {
     "properties": {
      "args": {
@@ -311,6 +311,10 @@
      },
      "session": {
       "description": "Optional debug-session name. Omit for the default target.",
+      "type": "string"
+     },
+     "tool": {
+      "description": "Alias of name (the argument call/call_read use).",
       "type": "string"
      }
     },
@@ -1792,7 +1796,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Auto-derive a machine-checked AcceptanceSpec from the synthesized FrameworkPlan (Pillar D Tier 3) and load it as the session's acceptance judge \u2014 welding design synthesis to the acceptance loop. Always emits a no_fault check (init must not HardFault); adds a memory_u32 bits_set check per clock the plan enables (RCC enable bit), a memory_u32 bits_set check per interrupt the plan enables (arch-standard NVIC ISER bit, from the resolved IRQ number), and a masked memory_u32 eq check per configured pin (GPIO MODER = AF/analog; F1's CRL/CRH is skipped). Register/IRQ/port placements come from the session's loaded SVD or explicit register_map/irq_map/gpio_map; anything unresolvable is surfaced, never guessed. Each derived check also carries source provenance (the init function + line that should satisfy it), so a later failure points straight at the fix site. Run design_framework first; load an SVD (start_debug_session/set svd) for clock/NVIC/GPIO checks.",
+   "description": "Auto-derive a machine-checked AcceptanceSpec from the synthesized FrameworkPlan (Pillar D Tier 3) and load it as the session's acceptance judge \u2014 welding design synthesis to the acceptance loop. Always emits a no_fault check (init must not HardFault); adds a memory_u32 bits_set check per clock the plan enables (RCC enable bit), a memory_u32 bits_set check per interrupt the plan enables (arch-standard NVIC ISER bit, from the resolved IRQ number), and a masked memory_u32 eq check per configured pin (GPIO MODER = AF/analog; F1's CRL/CRH is skipped). Register/IRQ/port placements come from the session's loaded SVD or explicit register_map/irq_map/gpio_map; anything unresolvable is surfaced, never guessed. Each derived check also carries source provenance (the init function + line that should satisfy it), so a later failure points straight at the fix site. Run design_framework first; load an SVD (debug_profile(action=set, svd_path=...)) for clock/NVIC/GPIO checks.",
    "inputSchema": {
     "properties": {
      "gpio_map": {
@@ -3945,7 +3949,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. Prefer reset_target(strategy='cold') for a self-confirming cold reboot with automatic GDB reconnect. action=describe | power(state[,channel,channels,confirm]) | data(state[,channel,channels,exclusive,confirm]) | cycle([channel,channels,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). state=on|off; power/data/cycle require confirm=true while THIS session's own GDB server is live (local mode checks only the calling session; reset_target(strategy=cold) and recover_session are the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack.",
+   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. Prefer reset_target(strategy='cold') for a self-confirming cold reboot with automatic GDB reconnect. action=describe | power(state[,channel,channels,confirm]) | data(state[,channel,channels,exclusive,confirm]) | cycle([channel,channels,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). state=on|off; power/data/cycle require confirm=true while THIS session's own GDB server is live (local mode checks only the calling session; reset_target(strategy=cold) and session(action=recover) are the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack.",
    "inputSchema": {
     "oneOf": [
      {

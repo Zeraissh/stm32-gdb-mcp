@@ -1,12 +1,14 @@
 """Meta tools: tool discovery, session journal views, timeouts, and issue reporting."""
 
+import difflib
+
 from mcp.types import TextContent, Tool
 
 from ..issue_reporter import DEFAULT_REPO, build_issue_body, issue_fingerprint
 from ..metrics import compute_metrics
 from ..server_metadata import mcp_version, server_info
 from ..tool_response import content_error, content_success
-from ..tool_surface import client_visible
+from ..tool_surface import _CANONICAL_ACTION_MAP, client_visible
 from .context import ToolContext
 from .registry import register
 
@@ -64,15 +66,24 @@ def mcp_info(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         "type": "object",
         "properties": {
             "name": {"type": "string", "description": "Exact tool name."},
+            "tool": {"type": "string", "description": "Alias of name (the argument call/call_read use)."},
             "query": {"type": "string", "description": "Case-insensitive name/description search."},
         },
     },
 ))
 def tool_help(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     catalog = ctx.tool_catalog()
-    requested_name = arguments.get("name")
+    # call/call_read name their target `tool`, so that is the name agents reach for.
+    requested_name = arguments.get("name") or arguments.get("tool")
     query = (arguments.get("query") or "").strip().lower()
+    note = None
     if requested_name:
+        family = _CANONICAL_ACTION_MAP.get(requested_name)
+        if requested_name not in catalog and family and family[0] in catalog:
+            # A legacy single merged into a family: describe the family it lives in.
+            note = (f"'{requested_name}' is {family[0]}({family[1]}={family[2]}); "
+                    f"showing the {family[0]} schema.")
+            requested_name = family[0]
         matches = [catalog[requested_name]] if requested_name in catalog else []
     elif query:
         matches = [
@@ -82,10 +93,10 @@ def tool_help(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         ]
     else:
         return [content_error(
-            "tool_help requires name or query.",
+            "tool_help requires name (or tool) or query.",
             code="missing_argument",
         )]
-    return [content_success({
+    data = {
         "count": len(matches),
         # count=0 for a tool the agent is sure exists means one of two things, and
         # only the build identity separates them: wrong build, or right build with
@@ -93,7 +104,14 @@ def tool_help(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         # restart-the-client-and-look-again loop.
         "server": server_info(),
         "tools": [tool.model_dump(by_alias=True, exclude_none=True) for tool in matches],
-    })]
+    }
+    if note:
+        data["message"] = note
+    if not matches and requested_name:
+        close = difflib.get_close_matches(requested_name, sorted(catalog), n=3, cutoff=0.6)
+        if close:
+            data["did_you_mean"] = close
+    return [content_success(data)]
 
 
 @register(Tool(

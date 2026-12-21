@@ -213,7 +213,7 @@ def render_framework(ctx: ToolContext, arguments: dict) -> list[TextContent]:
                 "anything unresolvable is surfaced, never guessed. Each derived check also carries source "
                 "provenance (the init function + line that should satisfy it), so a later failure points "
                 "straight at the fix site. Run design_framework first; load an "
-                "SVD (start_debug_session/set svd) for clock/NVIC/GPIO checks.",
+                "SVD (debug_profile(action=set, svd_path=...)) for clock/NVIC/GPIO checks.",
     inputSchema={
         "type": "object",
         "properties": {
