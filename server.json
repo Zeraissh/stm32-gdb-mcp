@@ -25,6 +25,17 @@
           "description": "Compact mode (default 1) lists only the core tools; every other tool stays reachable through call(tool, args). Set to 0/false/off to list the full catalog.",
           "isRequired": false,
           "default": "1"
+        },
+        {
+          "name": "STM32_GDB_MCP_MAX_OUTPUT_CHARS",
+          "description": "Character budget for a single tool response (default 24000, 0 = unlimited). Oversized responses are trimmed cleanly and paged via get_result.",
+          "isRequired": false,
+          "default": "24000"
+        },
+        {
+          "name": "STM32_GDB_MCP_PROJECT_ROOT",
+          "description": "Firmware project root used by zero-argument session(action=start) to auto-discover debug YAML configs, CubeMX .ioc / Keil MCU, and ELF symbols.",
+          "isRequired": false
         }
       ]
     }

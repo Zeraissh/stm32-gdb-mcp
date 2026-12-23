@@ -180,20 +180,20 @@ hub(action=dashboard)                 # -> data.url，例如 http://127.0.0.1:87
 每个工具都在 MCP `TextContent` 中返回稳定的 JSON 信封：
 
 ```json
-{ "ok": true, "data": {}, "error": null, "raw_response": null, "suggested_next_actions": [] }
+{ "ok": true, "data": {}, "error": null, "raw_response": null, "suggested_next_actions": [], "next_calls": [], "truncated": null }
 ```
 
-可读消息位于 `data.message` / `error.message`；仅在有助于诊断时保留原始 GDB 输出到 `raw_response`。错误包含稳定的 `code`，例如 `target_unresponsive`。现代 MCP 客户端还会收到内容相同的原生 `structuredContent`，错误结果设置 `isError=true`。
+可读消息位于 `data.message` / `error.message`；仅在有助于诊断时保留原始 GDB 输出到 `raw_response`。错误包含稳定的 `code`，例如 `target_unresponsive`。`next_calls` 以 `{tool, args}` 形式提供可直接执行的下一步调用。超出 `STM32_GDB_MCP_MAX_OUTPUT_CHARS`（默认 `24000`，`0` 关闭）的大输出会自动按预算裁剪并附带 `truncated.result_id`，通过 `get_result` 分页取回完整内容。长耗时操作（`build_firmware`、`flash_and_run`、`run_and_wait`、`batch`）在客户端携带 `progressToken` 时持续发送 MCP 进度通知。现代 MCP 客户端还会收到内容相同的原生 `structuredContent`，错误结果设置 `isError=true`。
 
 ## 三层引导
 
-1. **内联** — 大多数结果直接携带 `suggested_next_actions` 给出下一步动作。
+1. **内联** — 大多数结果直接携带 `suggested_next_actions` 与可直接执行的 `next_calls`。
 2. **常驻** — 服务器自动注入 `instructions` 调试闭环与关键规则。
 3. **按需** — 两项 skill：[`stm32-debug`](skills/stm32-debug/SKILL.md)（bring-up、HardFault、卡死排查、最小复现、场景回放）与 [`stm32-instrument`](skills/stm32-instrument/SKILL.md)（SWO/ITM 埋点追踪）。其他 IDE 通过 `AGENTS.md` 等规则文件获得同样指导。
 
 ## 可复现配置
 
-加载 YAML 调试 profile 可让不同客户端复现同一会话：`debug_config(action=load, path="mcp/board.yaml")`。
+加载 YAML 调试 profile 可让不同客户端复现同一会话：`debug_config(action=load, path="mcp/board.yaml")`。若不预先配置而直接零参调用 `session(action=start)`，服务器会自动从工程目录（`debug_profile.project_root`、`STM32_GDB_MCP_PROJECT_ROOT` 或当前工作目录）探测唯一调试 YAML、CubeMX `.ioc` / Keil `<Device>` MCU、ELF 符号以及唯一探针。
 
 ```yaml
 mcu: STM32L431CCUx
@@ -232,6 +232,8 @@ python -m build && python scripts/check_dist_contents.py dist/*
 - [`docs/install-ides.zh-CN.md`](docs/install-ides.zh-CN.md) — 各 IDE 安装与规则模板
 - [`docs/TROUBLESHOOTING.zh-CN.md`](docs/TROUBLESHOOTING.zh-CN.md) — 常见故障与恢复
 - [`docs/hil-validation.zh-CN.md`](docs/hil-validation.zh-CN.md) — 硬件在环验证（`STM32_GDB_MCP_HIL=1`）
+- [`evals/renode/README.zh-CN.md`](evals/renode/README.zh-CN.md) — 无硬件 Renode 端到端 Agent 评测（`server_type="remote"`）
 - `CONTRIBUTING.md`、`SECURITY.md`、[`docs/release.zh-CN.md`](docs/release.zh-CN.md)
 
 硬件验证运行在带 `stm32` 标签的自托管 runner；普通 CI 不依赖硬件，只执行 lint、测试、编译检查和发行包验证。
+
