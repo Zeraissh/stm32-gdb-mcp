@@ -11,6 +11,7 @@ from ..bin_image import is_raw_bin, parse_load_address
 from ..gdb_decode import decode_console_text, decode_memory_bytes
 from ..mi_guard import find_mi_error
 from ..openocd_config import erased_byte_for
+from ..progress import report_progress
 from ..reset_strategy import resolve_reset_command
 from ..tool_response import content_error, content_success
 from .context import ToolContext
@@ -687,6 +688,7 @@ def flash_and_run(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     if arguments.get("build"):
         raw_build_args = arguments.get("build_args")
         build_args = dict(raw_build_args) if isinstance(raw_build_args, dict) else {}
+        report_progress("building firmware")
         ok, build_payload, build_err = _execute_build(ctx, build_args)
         if not ok and build_err is not None:
             return build_err
@@ -711,6 +713,7 @@ def flash_and_run(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     # so nothing is disconnected and other boards keep working.
     started = None
     if (arguments.get("hub_channel") or arguments.get("usb_location")) and not _session_is_live(ctx):
+        report_progress("starting debug session")
         started = _start_session_for_flash(ctx, arguments, profile)
         if started.get("error"):
             return [content_error(

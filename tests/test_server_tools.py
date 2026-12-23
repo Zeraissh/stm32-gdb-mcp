@@ -9,6 +9,7 @@ import pytest
 from mcp_server import device_packs
 from mcp_server.server import handle_call_tool, handle_list_tools
 from mcp_server.tool_response import content_success
+from mcp_server.tool_surface import branch_for
 
 
 def test_server_provides_workflow_instructions():
@@ -3776,7 +3777,7 @@ def test_resolve_address_advertises_the_alias_it_accepts():
     schema = tools["inspect_symbol"].inputSchema
 
     assert "address" in schema["properties"]
-    resolve = next(v for v in schema["oneOf"] if v.get("title") == "resolve")
+    resolve = branch_for(schema, "what", "resolve")
     # A schema that rejects the name the handler accepts is the same
     # contract/behaviour gap as an empty payload that claims success.
     assert resolve["required"] == ["what"]

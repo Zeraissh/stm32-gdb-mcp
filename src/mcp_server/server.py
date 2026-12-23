@@ -14,6 +14,7 @@ from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool
 
 from . import process_guard as _process_guard
+from . import progress as _progress
 from . import resources_prompts as _resources_prompts
 from .arg_validation import check_arguments as _check_arguments
 
@@ -55,6 +56,7 @@ from .server_metadata import render_server_instructions
 from .session_journal import SessionJournal
 from .svd_parser import SVDParser
 from .tool_response import call_tool_result, content_error, content_success
+from .tool_response import fit_content as _fit_content
 from .tool_response import with_warnings as _with_warnings
 from .tool_surface import (
     MERGED as _MERGED,
@@ -351,13 +353,11 @@ def _build_tool_catalogs() -> list[Tool]:
         Tool(
             name="batch",
             description="Runs several tool calls in ONE round trip and returns ALL their full "
-                        "results — the fastest way to do a sequence of operations without per-call "
-                        "latency. Prefer batch_read when every step only reads state so the call "
-                        "needs no approval prompt. Set parallel=true on a multi-board rack to run "
-                        "steps targeting different sessions concurrently while keeping steps on the "
-                        "same session in order. ok is false if ANY step failed; "
-                        "data.succeeded/data.failed count the outcomes (count/total only count steps "
-                        "run vs requested). Pass session to run every step against a named session.",
+                        "results. Prefer batch_read when every step only reads (no approval "
+                        "prompt). parallel=true runs steps for different sessions concurrently, "
+                        "keeping each session's steps in order. ok is false if ANY step failed; "
+                        "data.succeeded/data.failed count outcomes (count/total: steps run vs "
+                        "requested). session applies to every step.",
             inputSchema={
                 "type": "object",
                 "properties": {
@@ -678,15 +678,20 @@ _CALL_TOOL_OPTIONS = (
 async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
     if arguments is None:
         arguments = {}
+    # Bound before any dispatch so worker threads (asyncio.to_thread copies the
+    # context) and re-entered inner calls report against the same request.
+    reporter = _progress.install_for_request(server)
 
+    # Every result leaves through _fit_content: one oversized answer (a journal,
+    # a full snapshot, a log dump) must not flood the agent's context.
     if name == "run_scenario":
-        return call_tool_result(await _run_scenario(arguments))
+        return call_tool_result(_fit_content(await _run_scenario(arguments)))
 
     if name == "batch":
-        return call_tool_result(await _run_batch(arguments, read_only=False))
+        return call_tool_result(_fit_content(await _run_batch(arguments, read_only=False)))
 
     if name == "batch_read":
-        return call_tool_result(await _run_batch(arguments, read_only=True))
+        return call_tool_result(_fit_content(await _run_batch(arguments, read_only=True)))
 
     if name in ("call", "call_read"):
         # `args` is forwarded as the inner tool's whole argument mapping, so a
@@ -747,7 +752,8 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
     if check.error is not None:
         result = check.error  # nothing ran; still journaled below as friction evidence
     else:
-        result = _with_warnings(await asyncio.to_thread(_locked_dispatch), check.warnings)
+        async with _progress.heartbeat_while(reporter, name):
+            result = _with_warnings(await asyncio.to_thread(_locked_dispatch), check.warnings)
     duration_ms = round((time.monotonic() - start) * 1000, 1)
     await asyncio.to_thread(_report_hub_sessions)
 
@@ -785,7 +791,15 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
         except (ValueError, IndexError, AttributeError):
             pass
 
-    return call_tool_result(result)
+    return call_tool_result(_fit_content(result))
+
+
+def _step_entry(tool: str, ok: bool, payload: dict) -> dict:
+    entry = {"tool": tool, "ok": ok, "data": payload.get("data"), "error": payload.get("error")}
+    if payload.get("truncated"):
+        # The step was trimmed on its own; keep the handle that pages it back.
+        entry["truncated"] = payload["truncated"]
+    return entry
 
 
 async def _run_batch(arguments: dict, *, read_only: bool = False) -> list[TextContent]:
@@ -883,7 +897,7 @@ async def _run_batch(arguments: dict, *, read_only: bool = False) -> list[TextCo
                 payload = json.loads((await handle_call_tool(step["tool"], args))[0].text)
                 ok = bool(payload.get("ok"))
                 slot_results[idx] = (
-                    {"tool": step["tool"], "ok": ok, "data": payload.get("data"), "error": payload.get("error")},
+                    _step_entry(step["tool"], ok, payload),
                     list(payload.get("suggested_next_actions") or []) if not ok else [],
                 )
                 if not ok and stop_on_error:
@@ -897,11 +911,13 @@ async def _run_batch(arguments: dict, *, read_only: bool = False) -> list[TextCo
             if not entry["ok"]:
                 _collect_actions(suggested)
     else:
-        for step in steps:
+        for idx, step in enumerate(steps):
+            _progress.report_progress(f"{caller} step {idx + 1}/{len(steps)}: {step['tool']}",
+                                      progress=idx, total=len(steps))
             args = _with_forwarded_session(arguments, step.get("args") or {})
             payload = json.loads((await handle_call_tool(step["tool"], args))[0].text)
             ok = bool(payload.get("ok"))
-            results.append({"tool": step["tool"], "ok": ok, "data": payload.get("data"), "error": payload.get("error")})
+            results.append(_step_entry(step["tool"], ok, payload))
             if not ok:
                 _collect_actions(payload.get("suggested_next_actions"))
             if stop_on_error and not ok:

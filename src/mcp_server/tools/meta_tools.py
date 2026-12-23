@@ -15,12 +15,10 @@ from .registry import register
 
 @register(Tool(
     name="mcp_info",
-    description="Identifies THIS running stm32-gdb-mcp server: release version, git commit, the "
-                "package directory the code was imported from (plus the install root the git "
-                "probe used), whether compact mode is hiding tools, and how many tools this "
-                "build advertises versus how many exist. Needs NO debug session, NO probe and NO "
-                "target — call it the moment a tool you expect is missing or behaves like an older "
-                "build, instead of guessing which checkout the client actually launched.",
+    description="Identifies THIS running stm32-gdb-mcp server: version, git commit, import "
+                "path and install root, compact mode, and advertised vs total tool counts. Needs "
+                "NO session, probe or target — call it the moment an expected tool is missing or "
+                "behaves like an older build, instead of guessing which checkout was launched.",
     inputSchema={"type": "object", "properties": {}}
 ))
 def mcp_info(ctx: ToolContext, arguments: dict) -> list[TextContent]:
@@ -112,6 +110,69 @@ def tool_help(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         if close:
             data["did_you_mean"] = close
     return [content_success(data)]
+
+
+_DEFAULT_PAGE_ITEMS = 50
+_DEFAULT_PAGE_CHARS = 8000
+
+
+@register(Tool(
+    name="get_result",
+    description="Pages back a result that was trimmed to fit the output budget (its envelope "
+                "carries truncated.result_id and the cut paths). Lists page by item, strings by "
+                "character. Only the last 16 trimmed results are kept.",
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "result_id": {"type": "string", "description": "truncated.result_id from the trimmed result."},
+            "path": {"type": "string", "description": "Field to read, e.g. data.events or data.results[3]. "
+                                                      "Default: the whole payload."},
+            "offset": {"type": "integer", "minimum": 0, "description": "First list item / character (default 0)."},
+            "limit": {"type": "integer", "minimum": 1, "description": "Items (default 50) or characters "
+                                                                     "(default 8000) to return."},
+        },
+        "required": ["result_id"],
+    },
+))
+def get_result(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+    from ..output_budget import STORE, STORE_SIZE, resolve_path
+
+    result_id = arguments["result_id"]
+    path = arguments.get("path") or ""
+    payload = STORE.get(result_id)
+    if payload is None:
+        return [content_error(
+            f"No stored result '{result_id}': only the last {STORE_SIZE} trimmed results are kept. "
+            "Re-run the original call.",
+            code="result_expired",
+        )]
+    try:
+        node = resolve_path(payload, path)
+    except (KeyError, IndexError) as exc:
+        return [content_error(f"Path {path!r} not found in {result_id}: {exc}", code="invalid_argument")]
+
+    offset = arguments.get("offset", 0)
+    data: dict = {"result_id": result_id, "path": path or "(all)", "type": type(node).__name__}
+    if isinstance(node, list):
+        limit = arguments.get("limit", _DEFAULT_PAGE_ITEMS)
+        page = node[offset:offset + limit]
+        data.update(total=len(node), offset=offset, returned=len(page), items=page)
+        end = offset + len(page)
+    elif isinstance(node, str):
+        limit = arguments.get("limit", _DEFAULT_PAGE_CHARS)
+        page_text = node[offset:offset + limit]
+        data.update(total_chars=len(node), offset=offset, returned_chars=len(page_text), text=page_text)
+        end = offset + len(page_text)
+    else:
+        data["value"] = node
+        return [content_success(data)]
+    total = data.get("total", data.get("total_chars", 0))
+    actions = None
+    if end < total:
+        data["next_offset"] = end
+        where = f", path={path}" if path else ""
+        actions = [f"get_result(result_id={result_id}{where}, offset={end})"]
+    return [content_success(data, suggested_next_actions=actions)]
 
 
 @register(Tool(

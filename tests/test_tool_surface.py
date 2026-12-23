@@ -2,6 +2,7 @@ import asyncio
 import re
 
 from mcp_server.server import handle_list_tools
+from mcp_server.tool_surface import branch_for
 
 
 def _tools():
@@ -9,11 +10,11 @@ def _tools():
 
 
 def _branch(tool, discriminator, choice):
-    return next(
-        branch
-        for branch in tool.inputSchema["oneOf"]
-        if branch["properties"][discriminator].get("const") == choice
-    )
+    # Branches that only restate the discriminator are folded into one enum
+    # branch, so look a choice up by const OR enum membership.
+    branch = branch_for(tool.inputSchema, discriminator, choice)
+    assert branch is not None, f"{tool.name}: no branch admits {discriminator}={choice}"
+    return branch
 
 
 def test_merged_tools_expose_action_specific_schemas():

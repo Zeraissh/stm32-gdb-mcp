@@ -29,7 +29,8 @@ expect does not exist at all, call mcp_info before guessing which build is servi
 
 Workflow:
 1. call_read(tool="suggest_server_args", args={mcu, probe}) for OpenOCD -f args. Do not search the disk for .cfg files.
-2. session(action=start), then self_check before trusting any later read.
+2. session(action=start), then self_check before trusting any later read. With no arguments
+   and no profile it discovers the project (.ioc/.uvprojx, a debug YAML) and a unique probe.
 3. debug_config(action=load, path=...) or debug_profile(action=set, mcu, elf_path, svd_path, build).
    A successful load is remembered per session and reapplied after this process restarts.
    Unsaved set() edits are not. Nested blocks replace unless merge=true; replace is how a
@@ -48,14 +49,15 @@ Rules:
 - probe_unavailable or connection_lost: session(action=recover). Do not hard-kill OpenOCD.
   SWD is exclusive; reset with reset_target. The ST-Link virtual COM port can be read with
   logging(action=start, channel="uart") while SWD is active.
-- Follow suggested_next_actions; they are already written in a form you can send.
+- Follow suggested_next_actions; next_calls holds the same steps as {tool, args} to send as-is.
 - Hub power and data cuts are destructive. Read the hub tool description before cutting
   power: confirm rules depend on whether a GDB server is live, and local mode is not the
   same check as the shared hub daemon. Without a hub, a wedged probe needs a physical replug.
 - Pass session="<name>" for another board. Each session has its own profile.
 
-Results are one JSON envelope: {ok, data?, error?, raw_response?, suggested_next_actions?, warnings?}.
-Empty fields are omitted. Failures include raw GDB/MI records; successes include them only
+Results are one JSON envelope: {ok, data?, error?, raw_response?, suggested_next_actions?,
+next_calls?, warnings?, truncated?}. Empty fields are omitted. An oversized result is cut to fit;
+pass truncated.result_id to get_result(result_id=...) (path/offset/limit page it). Failures include raw GDB/MI records; successes include them only
 when STM32_GDB_MCP_VERBOSE=1. Arguments a tool does not use are reported in warnings, and a
 likely typo is refused with the intended name. Calls are journaled (session(action=get)).
 Replay with run_scenario(path=...). An MCP bug, not a target bug: report_issue(mode=local).
@@ -72,9 +74,10 @@ def _family_signature(name: str) -> str:
 
 
 def _families_paragraph() -> str:
-    visible = [name for name in MERGED if client_visible(name)]
+    # Listed families are not spelled out: each one's schema enum and description
+    # already name every action, so repeating them here cost ~350 chars per session.
     hidden = [name for name in MERGED if not client_visible(name)]
-    text = "Families take a discriminator: " + ", ".join(_family_signature(n) for n in visible) + "."
+    text = "Families take a discriminator (action, what or scope)."
     if hidden:
         text += (
             "\nUnlisted families (send them through call, or call_read when the action only reads): "

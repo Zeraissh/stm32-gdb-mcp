@@ -25,6 +25,17 @@ OUTPUT_SCHEMA = {
             "type": "array",
             "items": {"type": "string"},
         },
+        # The fully-specified suggestions again, as tool calls ready to send:
+        # {"tool": name, "args": {...}}. Guidance that still needs a value from
+        # the agent ("read_memory(address=...)") appears only in the string form.
+        "next_calls": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {"tool": {"type": "string"}, "args": {"type": "object"}},
+                "required": ["tool", "args"],
+            },
+        },
         # Present on tools that read target state. The server already tracks this
         # from GDB's own async records but never told the caller, so an agent had
         # no way to notice the core was stopped until some unrelated instrument
@@ -32,6 +43,19 @@ OUTPUT_SCHEMA = {
         "core_state": {"enum": ["running", "halted"]},
         # Arguments the call carried that the tool ignored (see arg_validation).
         "warnings": {"type": "array", "items": {"type": "string"}},
+        # Set when data/raw_response were trimmed to the output budget (see
+        # output_budget); get_result(result_id=...) pages the full payload back.
+        "truncated": {
+            "type": "object",
+            "properties": {
+                "result_id": {"type": "string"},
+                "chars": {"type": "integer"},
+                "limit": {"type": "integer"},
+                "cuts": {"type": "array", "items": {"type": "object"}},
+                "more_cuts": {"type": "integer"},
+                "note": {"type": "string"},
+            },
+        },
     },
     "required": ["ok"],
     "additionalProperties": False,
@@ -67,10 +91,11 @@ def _envelope(ok: bool, data=None, error=None, raw_response=None, suggested_next
     if raw_response is not None:
         response["raw_response"] = raw_response
     if suggested_next_actions:
-        from .tool_surface import tool_ref
+        from .tool_surface import structured_call, tool_ref
 
         seen: set[str] = set()
         normalized: list[str] = []
+        calls: list[dict] = []
         for item in suggested_next_actions:
             # Family form for legacy names, and call/call_read form for tools the
             # client cannot see -- a suggestion the agent cannot send is noise.
@@ -78,7 +103,12 @@ def _envelope(ok: bool, data=None, error=None, raw_response=None, suggested_next
             if canon not in seen:
                 seen.add(canon)
                 normalized.append(canon)
+                call = structured_call(item)
+                if call is not None and call not in calls:
+                    calls.append(call)
         response["suggested_next_actions"] = normalized
+        if calls:
+            response["next_calls"] = calls
     if core_state is not None:
         response["core_state"] = core_state
     return response
@@ -140,6 +170,20 @@ def with_warnings(content: Sequence[TextContent], warnings: Sequence[str]) -> li
         return list(content)
     payload["warnings"] = [*payload.get("warnings", []), *warnings]
     return [TextContent(type="text", text=_dump(payload)), *content[1:]]
+
+
+def fit_content(content: Sequence[TextContent]) -> list[TextContent]:
+    """Trim the envelope in ``content[0]`` to the output budget (see output_budget)."""
+    from .output_budget import fit_to_budget, max_output_chars
+
+    limit = max_output_chars()
+    if not limit or not content or len(content[0].text) <= limit:
+        return list(content)
+    try:
+        payload = parse_content_text(content[0])
+    except (ValueError, AttributeError):
+        return list(content)
+    return [TextContent(type="text", text=_dump(fit_to_budget(payload, limit))), *content[1:]]
 
 
 def error_response(message: str, code: str | None = None, raw_response=None,

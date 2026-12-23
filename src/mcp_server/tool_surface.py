@@ -298,6 +298,66 @@ def tool_ref(expr: str) -> str:
     return f'{wrapper}(tool="{name}", args={{{rendered}}})'
 
 
+_PLACEHOLDER = re.compile(r"\.\.\.|^<.*>$|^[A-Z]$")
+
+
+def _concrete(value: object) -> bool:
+    if isinstance(value, str):
+        return not _PLACEHOLDER.search(value.strip())
+    if isinstance(value, list):
+        return all(_concrete(v) for v in value)
+    if isinstance(value, dict):
+        return all(_concrete(v) for v in value.values())
+    return True
+
+
+def _required_args(name: str, args: dict) -> list[str] | None:
+    """Required arguments of ``name`` as called with ``args``; None if the call cannot resolve."""
+    from .tools.registry import REGISTRY  # lazy: the tools package imports this module
+
+    if name in MERGED:
+        discriminator, mapping, *_ = MERGED[name]
+        disc = args.get(discriminator)
+        target = mapping.get(disc) if isinstance(disc, str) else None
+        if target is None:
+            return None
+        spec = REGISTRY.get(target)
+        required = list(spec.tool.inputSchema.get("required") or []) if spec else []
+        return [*required, discriminator]
+    spec = REGISTRY.get(name)
+    return list(spec.tool.inputSchema.get("required") or []) if spec else None
+
+
+def structured_call(expr: str) -> dict | None:
+    """``{"tool", "args"}`` an agent or orchestrator can send as-is, or None.
+
+    Only for a suggestion that names a real tool and supplies every required
+    argument with a concrete value -- ``read_memory(address=..., length=4)`` or a
+    bare family name is guidance, not a call, and is left to the string form.
+    A tool this surface hides is wrapped in call_read/call, exactly like
+    :func:`tool_ref`, so the structured form never names an unsendable tool.
+    """
+    if not isinstance(expr, str):
+        return None
+    canon = canonicalize_suggested_action(expr)
+    match = _CALL_EXPR.match(canon.strip())
+    if not match:
+        return None
+    name, args_text = match.group(1), (match.group(2) or "").strip()
+    if name in _INLINE_TOOL_NAMES or name in MERGED_AWAY or name not in known_tool_names():
+        return None
+    args = _parse_simple_args(args_text) if args_text else {}
+    if args is None or not _concrete(args):
+        return None
+    required = _required_args(name, args)
+    if required is None or any(key not in args for key in required):
+        return None
+    if client_visible(name):
+        return {"tool": name, "args": args}
+    wrapper = "call_read" if read_only_dispatch_target(name, args) is not None else "call"
+    return {"tool": wrapper, "args": {"tool": name, "args": args}}
+
+
 # A legacy name in prose: not part of a longer identifier, not a quoted tool-name
 # literal (call(tool='start_debug_session') still dispatches and is left alone),
 # not an attribute/path segment, not already a discriminator value
@@ -331,11 +391,11 @@ def canonicalize_text(text: str) -> str:
 
 SESSION_PROPERTY = {
     "type": "string",
-    "description": "Optional debug-session name. Omit for the default target.",
+    "description": "Named debug session; omit for the default target.",
 }
 
 READ_ONLY_TOOLS = {
-    "tool_help", "mcp_info", "inspect_project", "read_memory", "read_variable", "read_call_stack",
+    "tool_help", "mcp_info", "get_result", "inspect_project", "read_memory", "read_variable", "read_call_stack",
     "read_registers", "read_peripheral_register", "decode_peripheral_register",
     "inspect_symbol", "frame", "snapshot", "get_session",
     "list_sessions", "analyze_stack", "diagnose_fault", "detect_rtos", "read_freertos",
@@ -557,7 +617,7 @@ def _decorate(tool: Tool) -> Tool:
     return tool.model_copy(
         deep=True,
         update={
-            "inputSchema": _with_session(tool.inputSchema),
+            "inputSchema": _trim_schema(_with_session(tool.inputSchema)),
             "annotations": _annotations(tool.name),
         },
     )
@@ -588,27 +648,20 @@ def _merged_tool(name: str, discriminator: str, mapping: dict, description: str,
         for choice, tool_name in mapping.items()
     }
     properties: dict = {
-        discriminator: {
-            "type": "string",
-            "enum": list(mapping),
-            "description": "Which operation to perform.",
-        },
+        # No description: the family's own description already lists every
+        # action with its arguments, so "Which operation to perform." was noise.
+        discriminator: {"type": "string", "enum": list(mapping)},
         "session": deepcopy(SESSION_PROPERTY),
     }
     local = {choice: _hoist(properties, schema["properties"]) for choice, schema in branches.items()}
-    return Tool(
-        name=name,
-        description=description,
-        inputSchema={
-            "type": "object",
-            "properties": properties,
-            "required": [discriminator],
-            "oneOf": [
-                _merged_branch(discriminator, choice, schema, local[choice])
-                for choice, schema in branches.items()
-            ],
-        },
-    )
+    one_of = _compact_branches(discriminator, [
+        _merged_branch(discriminator, choice, schema, local[choice])
+        for choice, schema in branches.items()
+    ])
+    input_schema: dict = {"type": "object", "properties": properties, "required": [discriminator]}
+    if one_of:
+        input_schema["oneOf"] = one_of
+    return Tool(name=name, description=description, inputSchema=input_schema)
 
 
 def _branch_schema(tool: Tool | None) -> dict:
@@ -648,11 +701,73 @@ def _same_shape(left: dict, right: dict) -> bool:
 
 
 def _merged_branch(discriminator: str, choice: str, schema: dict, local_properties: dict) -> dict:
+    # No "title": it repeated the const beside it, once per branch per family.
     return {
-        "title": choice,
         "properties": {discriminator: {"const": choice}, **local_properties},
         "required": list(dict.fromkeys([discriminator, *schema.get("required", [])])),
     }
+
+
+def _compact_branches(discriminator: str, branches: list[dict]) -> list[dict]:
+    """Fold the branches that say nothing beyond "action is one of these" into one.
+
+    A branch whose only content is its const and ``required: [discriminator]``
+    restates the enum already on the top-level property. Over a 27-tool surface
+    those were ~two dozen copies of the same three keys. Folding them into a
+    single ``enum`` branch keeps the oneOf exactly as strict (the consts were
+    already disjoint) while every branch that carries real information -- an
+    extra required argument or an action-local property -- keeps its own entry.
+    When no branch carries information the oneOf itself is redundant and goes.
+    """
+    plain: list[str] = []
+    rich: list[dict] = []
+    for branch in branches:
+        props = branch["properties"]
+        if set(props) == {discriminator} and branch["required"] == [discriminator]:
+            plain.append(props[discriminator]["const"])
+        else:
+            rich.append(branch)
+    if not rich:
+        return []
+    if len(plain) == 1:
+        rich.append({"properties": {discriminator: {"const": plain[0]}}, "required": [discriminator]})
+    elif plain:
+        rich.append({"properties": {discriminator: {"enum": plain}}, "required": [discriminator]})
+    return rich
+
+
+def branch_for(schema: dict, discriminator: str, choice: str) -> dict | None:
+    """The oneOf branch that admits ``choice`` (const or folded enum), if any."""
+    for branch in schema.get("oneOf", []):
+        spec = branch.get("properties", {}).get(discriminator, {})
+        if spec.get("const") == choice or choice in spec.get("enum", ()):
+            return branch
+    return None
+
+
+def _trim_description(text: str) -> str:
+    # "Optional ..." on a property that is not in `required` says nothing the
+    # schema does not; dozens of them add up on every tools/list.
+    for prefix in ("Optional: ", "Optional "):
+        if text.startswith(prefix) and len(text) > len(prefix):
+            rest = text[len(prefix):]
+            return rest[0].upper() + rest[1:]
+    return text
+
+
+def _trim_properties(properties: dict, required: list) -> None:
+    for prop, spec in properties.items():
+        if isinstance(spec, dict) and isinstance(spec.get("description"), str) and prop not in required:
+            spec["description"] = _trim_description(spec["description"])
+
+
+def _trim_schema(schema: dict) -> dict:
+    trimmed = deepcopy(schema)
+    required = list(trimmed.get("required", []))
+    _trim_properties(trimmed.get("properties", {}), required)
+    for branch in trimmed.get("oneOf", []):
+        _trim_properties(branch.get("properties", {}), required + list(branch.get("required", [])))
+    return trimmed
 
 
 def advertised_tools(base: list[Tool]) -> list[Tool]:
