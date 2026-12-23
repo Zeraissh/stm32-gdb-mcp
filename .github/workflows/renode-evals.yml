@@ -1,0 +1,60 @@
+name: Renode E2E Evals
+
+on:
+  workflow_dispatch:
+    inputs:
+      keyword:
+        description: "Optional scenario keyword filter (-k)"
+        required: false
+        default: ""
+  schedule:
+    # Weekly smoke run to catch regressions against Renode + real GDB.
+    - cron: "0 4 * * 1"
+
+jobs:
+  renode-evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ARM toolchain and GDB
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi gdb-multiarch cmake ninja-build
+
+      - name: Install Renode 1.17.1 (portable)
+        run: |
+          mkdir -p "$HOME/renode"
+          curl -fsSL "https://github.com/renode/renode/releases/download/v1.17.1/renode-1.17.1.linux-portable-dotnet.tar.gz" \
+            | tar -xz -C "$HOME/renode"
+          echo "$HOME/renode/renode_1.17.1-portable" >> "$GITHUB_PATH"
+
+      - name: Install stm32-gdb-mcp
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run Renode end-to-end evals
+        env:
+          KEYWORD: ${{ inputs.keyword }}
+        run: |
+          args=(-v)
+          if [ -n "$KEYWORD" ]; then
+            args+=(-k "$KEYWORD")
+          fi
+          python evals/renode/run_evals.py "${args[@]}"
+
+      - name: Upload eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: renode-eval-report
+          path: |
+            evals/renode/out/report.json
+            evals/renode/out/report.md
+          if-no-files-found: ignore

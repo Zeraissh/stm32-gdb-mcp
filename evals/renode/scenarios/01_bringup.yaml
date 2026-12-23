@@ -1,0 +1,87 @@
+name: bringup_capture_state
+description: >-
+  Session bring-up against Renode's GDB server via server_type=remote, identity and
+  health checks, capture_state at the reset vector, then continue / halt and a
+  second capture_state with a decoded backtrace.
+simulator: renode
+firmware: stm32l151_faultdemo
+steps:
+  - name: profile (mcu + elf)
+    tool: debug_profile
+    args: {action: set, mcu: "${MCU}", elf_path: "${ELF}"}
+    expect: {ok: true}
+
+  - name: session start (remote)
+    tool: session
+    args: {action: start, server_type: remote, server_args: ["localhost:${GDB_PORT}"]}
+    expect:
+      ok: true
+      max_chars: 600
+      paths:
+        data.server_type: remote
+        data.port: "${GDB_PORT}"
+        data.symbols_loaded: true
+        data.adopted_server: false
+
+  - name: self_check
+    tool: self_check
+    args: {}
+    expect:
+      ok: true
+      paths:
+        data.cpuid: "0x410fc231"
+        data.core: Cortex-M3
+        # Renode does not model DBGMCU, so IDCODE reads 0 and the dev_id check
+        # fails by design (see README "Known simulator limitations").
+        data.checks: {any: {name: cortex_m_core, ok: true}}
+
+  - name: health
+    tool: call
+    args: {tool: session_diagnostics, args: {what: health}}
+    expect:
+      ok: true
+      paths:
+        data.gdb_alive: true
+        data.server_alive: true
+        data.target_responsive: true
+        data.server_type: remote
+
+  - name: capture_state at reset vector
+    tool: capture_state
+    args: {}
+    expect:
+      ok: true
+      core_state: halted
+      text_contains: [Reset_Handler]
+
+  - name: release the simulator clock
+    renode: start
+
+  - name: continue
+    tool: execution
+    args: {action: continue}
+    expect: {ok: true}
+
+  - sleep: 0.5
+
+  - name: halt
+    tool: execution
+    args: {action: halt}
+    expect: {ok: true}
+
+  - name: capture_state after running
+    tool: capture_state
+    args: {}
+    expect:
+      ok: true
+      core_state: halted
+      max_chars: 6000
+      # The firmware has run past its 200k-iteration warm-up and parked in the
+      # HardFault handler by now.
+      text_contains: [HardFault_Handler]
+
+  - name: session stop
+    tool: session
+    args: {action: stop}
+    expect: {ok: true}
+    always_run: true

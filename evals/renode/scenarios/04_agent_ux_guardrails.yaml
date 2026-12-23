@@ -1,0 +1,70 @@
+name: agent_ux_guardrails
+description: >-
+  Zero-simulator end-to-end check of the agent-UX contract over real MCP stdio:
+  compact surface by default, actionable argument errors with did-you-mean,
+  legacy-name lookup in tool_help, and output-budget truncation with get_result
+  paging via next_calls.
+simulator: none
+env:
+  STM32_GDB_MCP_MAX_OUTPUT_CHARS: "2000"
+steps:
+  - name: mcp_info confirms compact default
+    tool: mcp_info
+    args: {}
+    expect:
+      ok: true
+      paths:
+        data.compact_mode: true
+        data.tools_advertised: 27
+
+  - name: invalid action gives did-you-mean
+    tool: session
+    args: {action: strt}
+    expect:
+      ok: false
+      error_code: invalid_argument
+      text_contains: [start]
+
+  - name: typo argument is refused with suggestion
+    tool: read_memory
+    args: {adress: "0x20000000", length: 4}
+    expect:
+      ok: false
+      error_code: invalid_argument
+      text_contains: [address]
+
+  - name: missing required argument names what is missing
+    tool: read_memory
+    args: {length: 4}
+    expect:
+      ok: false
+      error_code: missing_argument
+      text_contains: [address]
+
+  - name: tool_help maps legacy name to its family
+    tool: tool_help
+    args: {tool: read_core_registers}
+    expect:
+      ok: true
+      text_contains: [read_registers]
+
+  - name: oversized result is trimmed and gives a next_calls page handle
+    tool: tool_help
+    args: {name: session}
+    save:
+      RID: truncated.result_id
+    expect:
+      ok: true
+      max_chars: 2500
+      paths:
+        truncated.result_id: {regex: "^r\\d+$"}
+        next_calls[0].tool: call_read
+        next_calls[0].args.tool: get_result
+
+  - name: page back the stored result via call_read(get_result)
+    tool: call_read
+    args: {tool: get_result, args: {result_id: "${RID}", path: "data.tools[0].name"}}
+    expect:
+      ok: true
+      paths:
+        data.text: session
