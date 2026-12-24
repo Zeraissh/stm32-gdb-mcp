@@ -27,3 +27,4 @@ venv/
 *.hex
 *.svd
 !.gitkeep
+evals/renode/out/

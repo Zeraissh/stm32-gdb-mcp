@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+### Agent UX: compact by default, one name per operation, fixable argument errors / Agent 体验：默认 compact、统一工具名、可自我修正的参数错误
+
+- Compact mode is now genuinely the default: `STM32_GDB_MCP_COMPACT` is parsed as a boolean (unset/`1`/`true` → compact, `0`/`false`/`off` → full catalog). Previously any non-empty value, including `0`, enabled it, and an unset variable exposed the full 60-tool surface. `mcp_info` reports `compact_mode`. /
+  compact 模式真正默认开启：`STM32_GDB_MCP_COMPACT` 按布尔解析（未设置/`1`/`true` 为 compact，`0`/`false`/`off` 为完整目录）；此前任意非空值（包括 `0`）都会开启，而未设置时反而暴露全部 60 个工具。`mcp_info` 新增 `compact_mode`。
+- Server instructions are rendered for the surface the client actually sees: in compact mode every reference to a hidden tool is written as `call(...)` / `call_read(...)`, and hidden families are listed separately. Suggested actions pointing at hidden tools are wrapped the same way. /
+  服务器 instructions 按当前工具面渲染：compact 模式下对隐藏工具的引用改写为 `call(...)` / `call_read(...)`，隐藏 family 单独列出；指向隐藏工具的 `suggested_next_actions` 同样包装。
+- One name per operation: error messages, hints, tool descriptions, SKILL.md and the tool map use the family form (`session(action=start)`, not `start_debug_session`); legacy names in envelope messages are canonicalized automatically, and a test guards against regressions. Old names still dispatch. /
+  统一工具名：错误信息、提示、工具描述、SKILL.md 与工具映射统一使用 family 写法；信封中的旧名自动规范化，并有测试防回归。旧名仍可调用。
+- Argument errors now come back inside the JSON envelope and say how to fix the call: an invalid action lists the valid ones with a did-you-mean; missing arguments name the selected action; type/enum errors name the argument; a near-miss argument name (`condtion`) is refused instead of silently ignored; other unknown arguments are reported in a new `warnings` field. Calls routed through `call` / `batch` are checked the same way. `tool_help` accepts `tool=` as an alias of `name=`, maps legacy names to their family, and suggests close names. /
+  参数错误改为在 JSON 信封内返回并给出修正方式：非法 action 列出可选值并提示最接近项；缺参会指明所选 action；类型/枚举错误指明参数；疑似拼写错误的参数名（如 `condtion`）直接拒绝而非静默忽略；其余未知参数通过新增的 `warnings` 字段返回。经 `call` / `batch` 转发的调用同样校验。`tool_help` 支持 `tool=` 别名、旧名映射到 family 并给出相近名称建议。
+
+### Agent UX round 2 & Renode end-to-end evals / Agent 体验二期与 Renode 端到端评测
+
+- **Output budget & paging (`STM32_GDB_MCP_MAX_OUTPUT_CHARS`, `get_result`)**: oversized responses (default cap 24,000 chars, `0` = unlimited) are deterministically trimmed inside `data`/`raw_response` while preserving `ok`, `error`, `suggested_next_actions`, `next_calls`, and `warnings`. Trimmed results carry a `truncated` summary with `result_id` and page back via `get_result(result_id, path, offset, limit)`. /
+  **大输出预算裁剪与分页**：单次返回超过 `STM32_GDB_MCP_MAX_OUTPUT_CHARS`（默认 24000 字符，`0` 关闭）时仅裁剪 `data`/`raw_response`，完整保留 `ok`/`error`/`suggested_next_actions`/`next_calls`/`warnings`，并附带 `truncated.result_id` 供 `get_result` 分页取回。
+- **MCP progress notifications**: long operations (`build_firmware`, `flash_and_run`, `run_and_wait`, `batch`, and any multi-second dispatch) emit monotonic progress notifications and heartbeats whenever the client sends `_meta.progressToken` (gracefully degrades on `mcp` 1.7 without `message`). /
+  **长操作进度通知**：当客户端提供 `_meta.progressToken` 时，构建、烧录、运行等待、批处理及任意耗时调用会持续发送单调递增的进度与心跳通知（兼容不含 `message` 参数的 `mcp` 1.7）。
+- **Zero-argument `session(action=start)` auto-discovery**: when `server_type` or OpenOCD target config is missing, discovers a single debug YAML, CubeMX `.ioc` / Keil `<Device>` MCU, single ELF, and unique probe from `debug_profile.project_root`, `STM32_GDB_MCP_PROJECT_ROOT`, or a firmware CWD, and reports what was assumed in `auto_discovered`. /
+  **零参 `session(action=start)` 自动发现**：缺省 `server_type` 或 OpenOCD 目标配置时，自动从 `debug_profile.project_root`、`STM32_GDB_MCP_PROJECT_ROOT` 或当前固件目录探测唯一调试 YAML、CubeMX `.ioc` / Keil `<Device>` MCU、ELF 与唯一探针，并在 `auto_discovered` 中透明汇报。
+- **Structured `next_calls`**: concrete, executable `suggested_next_actions` are also emitted as `next_calls: [{"tool", "args"}]` (wrapped in `call_read` / `call` for hidden tools in compact mode). /
+  **结构化 `next_calls`**：可直接执行的建议同步以 `next_calls: [{"tool", "args"}]` 形式输出（compact 模式下隐藏工具自动包装为 `call_read` / `call`）。
+- **Leaner advertised schemas**: trivial family `oneOf` branches fold into a single `enum` branch, duplicate `title`s and redundant `"Optional "` prefixes are stripped, cutting the compact 27-tool surface from ~44.2k to ~41.0k chars without losing validation strictness. /
+  **精简 Schema 体积**：合并无额外约束的 family `oneOf` 分支、移除冗余 `title` 与 `"Optional "` 前缀，在保持校验严格度不变的前提下将 compact 工具面从 ~44.2k 字符压缩至 ~41.0k 字符。
+- **Renode end-to-end eval harness & `server_type="remote"`**: added `server_type="remote"` to attach to an existing GDB server (Renode, QEMU, hand-started OpenOCD) without spawning or shutting it down, plus `evals/renode/` (7 scenarios: bring-up, HardFault/DIVBYZERO triage, breakpoint + RAM patch + verify, agent-UX guardrails, UART PTY serial exchange, FreeRTOS inspection + UNDEFINSTR fault + stack analysis, and 2-node `batch(parallel=true)` debugging) and a manual/weekly GitHub Actions workflow. /
+  **Renode 端到端评测与 `server_type="remote"`**：新增 `server_type="remote"` 附着到外部 GDB Server（Renode/QEMU/手动 OpenOCD，不拉起也不关闭），并新增 `evals/renode/`（7 个端到端场景：建连、HardFault/DIVBYZERO 归因、断点改内存验证修复、Agent UX 守卫、UART PTY 串口交互、FreeRTOS 检查 + UNDEFINSTR 故障与栈分析、双节点 `batch(parallel=true)` 并发调试）及 GitHub Actions 工作流。
+
 ## [0.17.1] - 2026-12-18
 
 ### Compact surface refinement, tool disambiguation & Glama containerization / Compact 工具面再收敛、工具消歧描述与 Glama 容器支持 (#99, #100)

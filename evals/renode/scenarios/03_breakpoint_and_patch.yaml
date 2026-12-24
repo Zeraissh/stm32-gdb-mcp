@@ -1,0 +1,88 @@
+name: breakpoint_inspect_and_patch
+description: >-
+  Complete hypothesis-act-verify loop on Renode: break at app_init, confirm
+  g_divisor is 0, look up its address via inspect_symbol, patch it to 4 with
+  typed_memory, continue past process_config, and verify g_result == 25 with
+  no HardFault.
+simulator: renode
+firmware: stm32l151_faultdemo
+steps:
+  - name: profile (mcu + elf)
+    tool: debug_profile
+    args: {action: set, mcu: "${MCU}", elf_path: "${ELF}"}
+    expect: {ok: true}
+
+  - name: session start (remote)
+    tool: session
+    args: {action: start, server_type: remote, server_args: ["localhost:${GDB_PORT}"]}
+    expect: {ok: true}
+
+  - name: release the simulator clock
+    renode: start
+
+  - name: breakpoint on app_init
+    tool: breakpoint
+    args: {action: set, location: app_init}
+    expect: {ok: true}
+
+  - name: run to app_init
+    tool: execution
+    args: {action: run_and_wait, timeout_sec: 20}
+    timeout_sec: 40
+    expect:
+      ok: true
+      text_contains: [app_init]
+
+  - name: confirm g_divisor is zero
+    tool: read_variable
+    args: {name: g_divisor}
+    expect:
+      ok: true
+      paths:
+        data.value: "0"
+
+  - name: locate g_divisor in SRAM
+    tool: call_read
+    args: {tool: inspect_symbol, args: {what: address, symbol: g_divisor}}
+    save:
+      DIVISOR_ADDR: data.address
+    expect:
+      ok: true
+      paths:
+        data.address: {regex: "^0x2000"}
+
+  - name: patch g_divisor to 4
+    tool: call
+    args: {tool: typed_memory, args: {action: write, address: "&g_divisor", width_bits: 32, value: "4"}}
+    expect: {ok: true}
+
+  - name: verify g_divisor updated
+    tool: read_variable
+    args: {name: g_divisor}
+    expect:
+      ok: true
+      paths:
+        data.value: "4"
+
+  - name: run past process_config
+    tool: execution
+    args: {action: run_for_duration, duration_sec: 0.3}
+    expect: {ok: true}
+
+  - name: verify g_result == 25 and no HardFault
+    tool: batch_read
+    args:
+      steps:
+        - {tool: read_variable, args: {name: g_result}}
+        - {tool: capture_state, args: {}}
+    expect:
+      ok: true
+      text_not_contains: [HardFault_Handler]
+      paths:
+        data.results[0].data.value: "25"
+
+  - name: session stop
+    tool: session
+    args: {action: stop}
+    expect: {ok: true}
+    always_run: true

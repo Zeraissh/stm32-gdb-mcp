@@ -48,7 +48,7 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -67,7 +67,7 @@
    "inputSchema": {
     "properties": {
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -82,7 +82,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Returns the correct OpenOCD server_args for an MCU family + probe (e.g. STM32L431 + stlink -> ['-f','interface/stlink.cfg','-f','target/stm32l4x.cfg']) and validates the config files exist in OpenOCD's bundled scripts dir. Call this to get start_debug_session args \u2014 do NOT search the disk for .cfg files.",
+   "description": "Returns the correct OpenOCD server_args for an MCU family + probe (e.g. STM32L431 + stlink -> ['-f','interface/stlink.cfg','-f','target/stm32l4x.cfg']) and validates the config files exist in OpenOCD's bundled scripts dir. Call this to get session(action=start) args \u2014 do NOT search the disk for .cfg files.",
    "inputSchema": {
     "properties": {
      "mcu": {
@@ -94,7 +94,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "speed_khz": {
@@ -124,7 +124,7 @@
       "type": "integer"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -142,7 +142,7 @@
     "openWorldHint": true,
     "readOnlyHint": false
    },
-   "description": "Runs several tool calls in ONE round trip and returns ALL their full results \u2014 the fastest way to do a sequence of operations without per-call latency. Prefer batch_read when every step only reads state so the call needs no approval prompt. Set parallel=true on a multi-board rack to run steps targeting different sessions concurrently while keeping steps on the same session in order. ok is false if ANY step failed; data.succeeded/data.failed count the outcomes (count/total only count steps run vs requested). Pass session to run every step against a named session.",
+   "description": "Runs several tool calls in ONE round trip and returns ALL their full results. Prefer batch_read when every step only reads (no approval prompt). parallel=true runs steps for different sessions concurrently, keeping each session's steps in order. ok is false if ANY step failed; data.succeeded/data.failed count outcomes (count/total: steps run vs requested). session applies to every step.",
    "inputSchema": {
     "properties": {
      "parallel": {
@@ -150,7 +150,7 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "steps": {
@@ -198,7 +198,7 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "steps": {
@@ -238,7 +238,7 @@
     "openWorldHint": true,
     "readOnlyHint": false
    },
-   "description": "Invoke ANY stm32-gdb-mcp tool by name \u2014 including one that is NOT in your current tool list (clients with tool-count limits may hide some). Use this to reach e.g. start_debug_session when it isn't directly listed: call(tool='start_debug_session', args={...}). Returns that tool's result.",
+   "description": "Invoke ANY stm32-gdb-mcp tool by name \u2014 including one that is NOT in your current tool list (compact mode and clients with tool-count limits hide some). Use this to reach e.g. snapshot when it isn't directly listed: call(tool='snapshot', args={'scope': 'full'}). Prefer call_read for reads. Returns that tool's result.",
    "inputSchema": {
     "properties": {
      "args": {
@@ -246,7 +246,7 @@
       "type": "object"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "tool": {
@@ -276,7 +276,7 @@
       "type": "object"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "tool": {
@@ -310,7 +310,11 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
+      "type": "string"
+     },
+     "tool": {
+      "description": "Alias of name (the argument call/call_read use).",
       "type": "string"
      }
     },
@@ -325,17 +329,57 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "Identifies THIS running stm32-gdb-mcp server: release version, git commit, the package directory the code was imported from (plus the install root the git probe used), whether compact mode is hiding tools, and how many tools this build advertises versus how many exist. Needs NO debug session, NO probe and NO target \u2014 call it the moment a tool you expect is missing or behaves like an older build, instead of guessing which checkout the client actually launched.",
+   "description": "Identifies THIS running stm32-gdb-mcp server: version, git commit, import path and install root, compact mode, and advertised vs total tool counts. Needs NO session, probe or target \u2014 call it the moment an expected tool is missing or behaves like an older build, instead of guessing which checkout was launched.",
    "inputSchema": {
     "properties": {
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
     "type": "object"
    },
    "name": "mcp_info"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Pages back a result that was trimmed to fit the output budget (its envelope carries truncated.result_id and the cut paths). Lists page by item, strings by character. Only the last 16 trimmed results are kept.",
+   "inputSchema": {
+    "properties": {
+     "limit": {
+      "description": "Items (default 50) or characters (default 8000) to return.",
+      "minimum": 1,
+      "type": "integer"
+     },
+     "offset": {
+      "description": "First list item / character (default 0).",
+      "minimum": 0,
+      "type": "integer"
+     },
+     "path": {
+      "description": "Field to read, e.g. data.events or data.results[3]. Default: the whole payload.",
+      "type": "string"
+     },
+     "result_id": {
+      "description": "truncated.result_id from the trimmed result.",
+      "type": "string"
+     },
+     "session": {
+      "description": "Named debug session; omit for the default target.",
+      "type": "string"
+     }
+    },
+    "required": [
+     "result_id"
+    ],
+    "type": "object"
+   },
+   "name": "get_result"
   },
   {
    "annotations": {
@@ -409,7 +453,7 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "source_dir": {
@@ -448,7 +492,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -479,7 +523,7 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "symbols": {
@@ -501,11 +545,11 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Resets the target device. Can optionally halt immediately after reset. strategy=\"cold\" removes target power through a configured programmable USB hub before resetting, which is the only strategy that produces a true power-on reset (RCC_CSR POR flag, cleared .noinit, drained RAM); it fails rather than silently doing a warm reset when no hub channel is mapped. It needs no confirm argument -- asking for a cold reset by name IS the confirmation the hub guard wants -- and it stops the GDB session before the cut, then re-establishes it.",
+   "description": "Resets the target, optionally halting after reset. strategy=\"cold\" cuts power through the mapped programmable USB hub -- the only true power-on reset (RCC_CSR POR flag, cleared .noinit, drained RAM). It fails rather than fall back to a warm reset when no hub channel is mapped, needs no confirm (naming it IS the confirmation), and stops then re-establishes the GDB session around the cut.",
    "inputSchema": {
     "properties": {
      "command": {
-      "description": "Optional custom GDB monitor reset command.",
+      "description": "Custom GDB monitor reset command.",
       "type": "string"
      },
      "halt": {
@@ -513,11 +557,11 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "strategy": {
-      "description": "Optional reset strategy: default, under_reset, software, or cold (hub power cycle). \"software\" issues soft_reset_halt, which resets through the debug unit WITHOUT asserting SYSRESETREQ -- so RCC_CSR does not record it and its sticky reset flags do not move; use \"default\" when the reset must be visible there, e.g. when proving a cold boot by watching a sticky flag disappear. \"under_reset\" is currently an alias of \"default\". The result's `note` says which of these applied to the call you actually made.",
+      "description": "default, under_reset (alias of default), software, or cold (hub power cycle). \"software\" is soft_reset_halt: it never asserts SYSRESETREQ, so RCC_CSR's sticky reset flags do not move -- use \"default\" when the reset must show there (e.g. proving a cold boot). The result's `note` says which applied.",
       "type": "string"
      }
     },
@@ -539,7 +583,7 @@
    "inputSchema": {
     "properties": {
      "condition": {
-      "description": "Optional C condition, e.g. 'g_divisor == 0'.",
+      "description": "C condition, e.g. 'g_divisor == 0'.",
       "type": "string"
      },
      "ignore_count": {
@@ -551,7 +595,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "temporary": {
@@ -581,7 +625,7 @@
    "inputSchema": {
     "properties": {
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -608,7 +652,7 @@
       "type": "boolean"
      },
      "build_args": {
-      "description": "Optional overrides forwarded to build_firmware when build=true (e.g. kind, rebuild, target, configure).",
+      "description": "Overrides forwarded to build_firmware when build=true (e.g. kind, rebuild, target, configure).",
       "type": "object"
      },
      "file_path": {
@@ -628,7 +672,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "symbols": {
@@ -659,7 +703,7 @@
    "inputSchema": {
     "properties": {
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "timeout_sec": {
@@ -694,7 +738,7 @@
       "type": "integer"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -724,7 +768,7 @@
       "type": "integer"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -751,7 +795,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "value": {
@@ -782,7 +826,7 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -801,7 +845,7 @@
    "inputSchema": {
     "properties": {
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -835,7 +879,7 @@
       "type": "array"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -857,7 +901,7 @@
    "inputSchema": {
     "properties": {
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "stack_limit": {
@@ -892,11 +936,11 @@
    "inputSchema": {
     "properties": {
      "mcu": {
-      "description": "Optional STM32 part/family (e.g. 'STM32F407VG') for RCC reset-flag decoding; defaults to debug profile MCU.",
+      "description": "STM32 part/family (e.g. 'STM32F407VG') for RCC reset-flag decoding; defaults to debug profile MCU.",
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -919,7 +963,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -950,7 +994,7 @@
       "type": "integer"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "what": {
@@ -992,7 +1036,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -1026,7 +1070,7 @@
       "type": "array"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -1060,7 +1104,7 @@
       "type": "array"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -1092,7 +1136,7 @@
       "type": "integer"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "variable": {
@@ -1118,7 +1162,7 @@
    "inputSchema": {
     "properties": {
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -1157,11 +1201,11 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "tags": {
-      "description": "Optional tags for local issue categorization (e.g. ['build', 'keil', 'ux']).",
+      "description": "Tags for local issue categorization (e.g. ['build', 'keil', 'ux']).",
       "items": {
        "type": "string"
       },
@@ -1203,7 +1247,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -1229,7 +1273,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "steps": {
@@ -1274,7 +1318,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -1304,7 +1348,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -1331,7 +1375,7 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -1365,7 +1409,7 @@
       "type": "integer"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "verify": {
@@ -1408,7 +1452,7 @@
       "type": "integer"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "swo_hz": {
@@ -1446,7 +1490,7 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -1465,7 +1509,7 @@
    "inputSchema": {
     "properties": {
      "db_path": {
-      "description": "Optional JSON pin-capability DB; when given (or STM32_GDB_MCP_PIN_DB is set), pins are resolved physically (package position -> port pin, AF corroboration).",
+      "description": "JSON pin-capability DB; when given (or STM32_GDB_MCP_PIN_DB is set), pins are resolved physically (package position -> port pin, AF corroboration).",
       "type": "string"
      },
      "format": {
@@ -1523,7 +1567,7 @@
    "inputSchema": {
     "properties": {
      "db_path": {
-      "description": "Optional JSON pin-capability DB (CubeMX-derived) for AF-legality checks.",
+      "description": "JSON pin-capability DB (CubeMX-derived) for AF-legality checks.",
       "type": "string"
      },
      "session": {
@@ -1615,11 +1659,11 @@
    "inputSchema": {
     "properties": {
      "build": {
-      "description": "Optional build_firmware config {kind, project|build_dir|directory, target, config, rebuild, command, cwd}.",
+      "description": "Build_firmware config {kind, project|build_dir|directory, target, config, rebuild, command, cwd}.",
       "type": "object"
      },
      "flash": {
-      "description": "Optional flash+run config {file_path, run_to (default 'main'), timeout_sec}.",
+      "description": "Flash+run config {file_path, run_to (default 'main'), timeout_sec}.",
       "type": "object"
      },
      "max_iterations": {
@@ -1715,11 +1759,11 @@
    "inputSchema": {
     "properties": {
      "af_map": {
-      "description": "Optional alternate-function numbers: {line_or_family: {port_pin: {'USART1_TX': 7}}}. Overrides db_path per pin.",
+      "description": "Alternate-function numbers: {line_or_family: {port_pin: {'USART1_TX': 7}}}. Overrides db_path per pin.",
       "type": "object"
      },
      "db_path": {
-      "description": "Optional JSON pin-capability DB (CubeMX-derived); entries with an 'af' field auto-fill alternate-function numbers.",
+      "description": "JSON pin-capability DB (CubeMX-derived); entries with an 'af' field auto-fill alternate-function numbers.",
       "type": "string"
      },
      "design": {
@@ -1792,11 +1836,11 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Auto-derive a machine-checked AcceptanceSpec from the synthesized FrameworkPlan (Pillar D Tier 3) and load it as the session's acceptance judge \u2014 welding design synthesis to the acceptance loop. Always emits a no_fault check (init must not HardFault); adds a memory_u32 bits_set check per clock the plan enables (RCC enable bit), a memory_u32 bits_set check per interrupt the plan enables (arch-standard NVIC ISER bit, from the resolved IRQ number), and a masked memory_u32 eq check per configured pin (GPIO MODER = AF/analog; F1's CRL/CRH is skipped). Register/IRQ/port placements come from the session's loaded SVD or explicit register_map/irq_map/gpio_map; anything unresolvable is surfaced, never guessed. Each derived check also carries source provenance (the init function + line that should satisfy it), so a later failure points straight at the fix site. Run design_framework first; load an SVD (start_debug_session/set svd) for clock/NVIC/GPIO checks.",
+   "description": "Auto-derive a machine-checked AcceptanceSpec from the synthesized FrameworkPlan (Pillar D Tier 3) and load it as the session's acceptance judge \u2014 welding design synthesis to the acceptance loop. Always emits a no_fault check (init must not HardFault); adds a memory_u32 bits_set check per clock the plan enables (RCC enable bit), a memory_u32 bits_set check per interrupt the plan enables (arch-standard NVIC ISER bit, from the resolved IRQ number), and a masked memory_u32 eq check per configured pin (GPIO MODER = AF/analog; F1's CRL/CRH is skipped). Register/IRQ/port placements come from the session's loaded SVD or explicit register_map/irq_map/gpio_map; anything unresolvable is surfaced, never guessed. Each derived check also carries source provenance (the init function + line that should satisfy it), so a later failure points straight at the fix site. Run design_framework first; load an SVD (debug_profile(action=set, svd_path=...)) for clock/NVIC/GPIO checks.",
    "inputSchema": {
     "properties": {
      "gpio_map": {
-      "description": "Optional explicit GPIO port bases {line_or_family: {port_letter: MODER_address}}; overrides the SVD.",
+      "description": "Explicit GPIO port bases {line_or_family: {port_letter: MODER_address}}; overrides the SVD.",
       "type": "object"
      },
      "include_gpio": {
@@ -1812,7 +1856,7 @@
       "type": "boolean"
      },
      "irq_map": {
-      "description": "Optional explicit IRQ numbers {line_or_family: {irq_name: number}} (name with or without _IRQn); overrides the SVD.",
+      "description": "Explicit IRQ numbers {line_or_family: {irq_name: number}} (name with or without _IRQn); overrides the SVD.",
       "type": "object"
      },
      "load": {
@@ -1820,11 +1864,11 @@
       "type": "boolean"
      },
      "name": {
-      "description": "Optional spec name.",
+      "description": "Spec name.",
       "type": "string"
      },
      "register_map": {
-      "description": "Optional explicit RCC placements {line_or_family: {clock: {address, bit}}}; overrides the SVD.",
+      "description": "Explicit RCC placements {line_or_family: {clock: {address, bit}}}; overrides the SVD.",
       "type": "object"
      },
      "session": {
@@ -1832,7 +1876,7 @@
       "type": "string"
      },
      "stopped_at": {
-      "description": "Optional symbol to also assert the PC reached after init (e.g. 'main').",
+      "description": "Symbol to also assert the PC reached after init (e.g. 'main').",
       "type": "string"
      }
     },
@@ -1859,7 +1903,7 @@
       "type": "boolean"
      },
      "profile": {
-      "description": "Optional explicit device profile; overrides the built-in table.",
+      "description": "Explicit device profile; overrides the built-in table.",
       "type": "object"
      },
      "session": {
@@ -1949,7 +1993,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -2004,7 +2048,7 @@
       "type": "object"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "source": {
@@ -2053,61 +2097,6 @@
      {
       "properties": {
        "action": {
-        "const": "start"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "start"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "stop"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "stop"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "recover"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "recover"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "get"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "get"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "list"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "list"
-     },
-     {
-      "properties": {
-       "action": {
         "const": "close"
        },
        "stop_adopted": {
@@ -2118,13 +2107,27 @@
       "required": [
        "action",
        "session_id"
-      ],
-      "title": "close"
+      ]
+     },
+     {
+      "properties": {
+       "action": {
+        "enum": [
+         "start",
+         "stop",
+         "recover",
+         "get",
+         "list"
+        ]
+       }
+      },
+      "required": [
+       "action"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "start",
        "stop",
@@ -2152,7 +2155,7 @@
       "type": "integer"
      },
      "probe": {
-      "description": "Optional OpenOCD probe type: stlink, jlink, or cmsis-dap. Falls back to the profile, then a unique detected probe.",
+      "description": "OpenOCD probe type: stlink, jlink, or cmsis-dap. Falls back to the profile, then a unique detected probe.",
       "type": "string"
      },
      "serial": {
@@ -2160,23 +2163,24 @@
       "type": "string"
      },
      "server_args": {
-      "description": "Optional args for the server e.g. ['-f', 'interface/stlink.cfg', '-f', 'target/stm32f4x.cfg']",
+      "description": "Args for the server e.g. ['-f', 'interface/stlink.cfg', '-f', 'target/stm32f4x.cfg']",
       "items": {
        "type": "string"
       },
       "type": "array"
      },
      "server_type": {
-      "description": "Type of debug server backend.",
+      "description": "Type of debug server backend. 'remote' starts nothing and attaches to a GDB server already listening (Renode, QEMU, a hand-started OpenOCD): server_args=['host:port'] or ['port'], default localhost:3333.",
       "enum": [
        "openocd",
        "stlink",
-       "jlink"
+       "jlink",
+       "remote"
       ],
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "session_id": {
@@ -2225,63 +2229,32 @@
      {
       "properties": {
        "action": {
-        "const": "continue"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "continue"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "halt"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "halt"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "run_and_wait"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "run_and_wait"
-     },
-     {
-      "properties": {
-       "action": {
         "const": "run_for_duration"
        }
       },
       "required": [
        "action",
        "duration_sec"
-      ],
-      "title": "run_for_duration"
+      ]
      },
      {
       "properties": {
        "action": {
-        "const": "step"
+        "enum": [
+         "continue",
+         "halt",
+         "run_and_wait",
+         "step"
+        ]
        }
       },
       "required": [
        "action"
-      ],
-      "title": "step"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "continue",
        "halt",
@@ -2359,7 +2332,7 @@
       "type": "object"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "then": {
@@ -2400,8 +2373,7 @@
       "required": [
        "action",
        "channel"
-      ],
-      "title": "start"
+      ]
      },
      {
       "properties": {
@@ -2412,8 +2384,7 @@
       "required": [
        "action",
        "channel"
-      ],
-      "title": "stop"
+      ]
      },
      {
       "properties": {
@@ -2424,8 +2395,7 @@
       "required": [
        "action",
        "channel"
-      ],
-      "title": "get"
+      ]
      },
      {
       "properties": {
@@ -2436,13 +2406,11 @@
       "required": [
        "action",
        "channel"
-      ],
-      "title": "clear"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "start",
        "stop",
@@ -2492,7 +2460,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "since_index": {
@@ -2520,77 +2488,8 @@
    },
    "description": "Interactive serial / RS-485 / BLE-UART frame exchange and monitoring. Prefer logging(channel=uart) for passive one-way log streams. action=ports | open([name,port,baudrate,framing,idle_gap_ms,dtr,rts]) | close([name,all]) | exchange([name,port,baudrate,framing,idle_gap_ms,dtr,rts,tx_text,tx_hex,append,rx_mode,timeout_ms,expected_len,until,expect,expect_hex,flush_rx]) | send([name,tx_text,tx_hex,append]) | read([name,limit,since_index,clear,wait_ms]).",
    "inputSchema": {
-    "oneOf": [
-     {
-      "properties": {
-       "action": {
-        "const": "ports"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "ports"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "open"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "open"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "close"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "close"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "exchange"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "exchange"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "send"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "send"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "read"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "read"
-     }
-    ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "ports",
        "open",
@@ -2606,7 +2505,7 @@
       "type": "boolean"
      },
      "append": {
-      "description": "Optional suffix/checksum appended automatically to the TX payload (default 'none').",
+      "description": "Suffix/checksum appended automatically to the TX payload (default 'none').",
       "enum": [
        "none",
        "crlf",
@@ -2627,15 +2526,15 @@
       "type": "boolean"
      },
      "dtr": {
-      "description": "Optional explicit DTR line level on open (useful to avoid auto-reset on CP210x/CH340 boards).",
+      "description": "Explicit DTR line level on open (useful to avoid auto-reset on CP210x/CH340 boards).",
       "type": "boolean"
      },
      "expect": {
-      "description": "Optional text substring to verify in rx_text (sets data.matched).",
+      "description": "Text substring to verify in rx_text (sets data.matched).",
       "type": "string"
      },
      "expect_hex": {
-      "description": "Optional hex sequence to verify in rx bytes (sets data.matched).",
+      "description": "Hex sequence to verify in rx bytes (sets data.matched).",
       "type": "string"
      },
      "expected_len": {
@@ -2667,7 +2566,7 @@
       "type": "string"
      },
      "rts": {
-      "description": "Optional explicit RTS line level on open (useful for AT/RS-485 mode pins).",
+      "description": "Explicit RTS line level on open (useful for AT/RS-485 mode pins).",
       "type": "boolean"
      },
      "rx_mode": {
@@ -2680,7 +2579,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "since_index": {
@@ -2704,7 +2603,7 @@
       "type": "string"
      },
      "wait_ms": {
-      "description": "Optional ms to wait for at least one new frame (default 0).",
+      "description": "Ms to wait for at least one new frame (default 0).",
       "type": "integer"
      }
     },
@@ -2728,39 +2627,6 @@
      {
       "properties": {
        "action": {
-        "const": "set"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "set"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "delete"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "delete"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "list"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "list"
-     },
-     {
-      "properties": {
-       "action": {
         "const": "watch"
        },
        "location": {
@@ -2772,8 +2638,21 @@
        "action",
        "location",
        "access_type"
-      ],
-      "title": "watch"
+      ]
+     },
+     {
+      "properties": {
+       "action": {
+        "enum": [
+         "set",
+         "delete",
+         "list"
+        ]
+       }
+      },
+      "required": [
+       "action"
+      ]
      }
     ],
     "properties": {
@@ -2787,7 +2666,6 @@
       "type": "string"
      },
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "set",
        "delete",
@@ -2846,7 +2724,7 @@
       "type": "array"
      },
      "condition": {
-      "description": "Optional C expression; break only when it is non-zero, e.g. 'count > 5'.",
+      "description": "C expression; break only when it is non-zero, e.g. 'count > 5'.",
       "type": "string"
      },
      "ignore_count": {
@@ -2858,7 +2736,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "temporary": {
@@ -2892,19 +2770,7 @@
       "required": [
        "action",
        "assertions"
-      ],
-      "title": "assert"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "capture"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "capture"
+      ]
      },
      {
       "properties": {
@@ -2922,13 +2788,21 @@
       "required": [
        "action",
        "expressions"
-      ],
-      "title": "compare"
+      ]
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "capture"
+       }
+      },
+      "required": [
+       "action"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "assert",
        "capture",
@@ -2971,11 +2845,11 @@
       "type": "array"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "table": {
-      "description": "Optional indexed table request, e.g. columns=['count'], index_range=[2,6].",
+      "description": "Indexed table request, e.g. columns=['count'], index_range=[2,6].",
       "properties": {
        "columns": {
         "description": "Expression prefixes; each cell reads prefix[index].",
@@ -3021,8 +2895,7 @@
       "required": [
        "action",
        "path"
-      ],
-      "title": "capture"
+      ]
      },
      {
       "properties": {
@@ -3037,13 +2910,11 @@
       "required": [
        "action",
        "path"
-      ],
-      "title": "load"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "capture",
        "load"
@@ -3055,7 +2926,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -3079,30 +2950,27 @@
      {
       "properties": {
        "action": {
-        "const": "get"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "get"
-     },
-     {
-      "properties": {
-       "action": {
         "const": "set"
        }
       },
       "required": [
        "action",
        "overrides"
-      ],
-      "title": "set"
+      ]
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "get"
+       }
+      },
+      "required": [
+       "action"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "get",
        "set"
@@ -3114,7 +2982,7 @@
       "type": "object"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -3144,8 +3012,7 @@
       "required": [
        "action",
        "path"
-      ],
-      "title": "load"
+      ]
      },
      {
       "properties": {
@@ -3161,8 +3028,7 @@
        "action",
        "path",
        "config"
-      ],
-      "title": "save"
+      ]
      },
      {
       "properties": {
@@ -3177,13 +3043,11 @@
       "required": [
        "action",
        "config"
-      ],
-      "title": "validate"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "load",
        "save",
@@ -3200,7 +3064,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -3220,33 +3084,8 @@
    },
    "description": "In-memory active debug profile (mcu/elf/svd/probe/build/hub). Use call(tool='debug_config', ...) to load or save YAML files. action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,build,notes,merge]). Nested blocks replace by default; pass merge=true to deep-merge.",
    "inputSchema": {
-    "oneOf": [
-     {
-      "properties": {
-       "action": {
-        "const": "get"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "get"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "set"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "set"
-     }
-    ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "get",
        "set"
@@ -3298,7 +3137,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "svd_path": {
@@ -3321,41 +3160,6 @@
    },
    "description": "Read CPU register groups. what=core([include_raw]) | fault | cycle([enable]).",
    "inputSchema": {
-    "oneOf": [
-     {
-      "properties": {
-       "what": {
-        "const": "core"
-       }
-      },
-      "required": [
-       "what"
-      ],
-      "title": "core"
-     },
-     {
-      "properties": {
-       "what": {
-        "const": "fault"
-       }
-      },
-      "required": [
-       "what"
-      ],
-      "title": "fault"
-     },
-     {
-      "properties": {
-       "what": {
-        "const": "cycle"
-       }
-      },
-      "required": [
-       "what"
-      ],
-      "title": "cycle"
-     }
-    ],
     "properties": {
      "enable": {
       "description": "If true, enable and zero the counter before reading.",
@@ -3366,11 +3170,10 @@
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "what": {
-      "description": "Which operation to perform.",
       "enum": [
        "core",
        "fault",
@@ -3405,8 +3208,7 @@
       "required": [
        "what",
        "expr"
-      ],
-      "title": "size"
+      ]
      },
      {
       "properties": {
@@ -3421,8 +3223,7 @@
       "required": [
        "what",
        "expr"
-      ],
-      "title": "type"
+      ]
      },
      {
       "properties": {
@@ -3433,8 +3234,7 @@
       "required": [
        "what",
        "symbol"
-      ],
-      "title": "address"
+      ]
      },
      {
       "properties": {
@@ -3448,8 +3248,21 @@
       },
       "required": [
        "what"
-      ],
-      "title": "resolve"
+      ]
+     },
+     {
+      "properties": {
+       "regex": {
+        "description": "Regex to filter variable names.",
+        "type": "string"
+       },
+       "what": {
+        "const": "variables"
+       }
+      },
+      "required": [
+       "what"
+      ]
      },
      {
       "properties": {
@@ -3459,23 +3272,7 @@
       },
       "required": [
        "what"
-      ],
-      "title": "functions"
-     },
-     {
-      "properties": {
-       "regex": {
-        "description": "Optional regex to filter variable names.",
-        "type": "string"
-       },
-       "what": {
-        "const": "variables"
-       }
-      },
-      "required": [
-       "what"
-      ],
-      "title": "variables"
+      ]
      }
     ],
     "properties": {
@@ -3488,11 +3285,11 @@
       "type": "string"
      },
      "regex": {
-      "description": "Optional regex to filter function names.",
+      "description": "Regex to filter function names.",
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "symbol": {
@@ -3500,7 +3297,6 @@
       "type": "string"
      },
      "what": {
-      "description": "Which operation to perform.",
       "enum": [
        "size",
        "type",
@@ -3540,8 +3336,7 @@
        "address",
        "width_bits",
        "count"
-      ],
-      "title": "read"
+      ]
      },
      {
       "properties": {
@@ -3558,13 +3353,11 @@
        "address",
        "value",
        "width_bits"
-      ],
-      "title": "write"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "read",
        "write"
@@ -3580,7 +3373,7 @@
       "type": "integer"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "value": {
@@ -3614,33 +3407,8 @@
    },
    "description": "Memory-write guardrail. action=policy([mode,add_allow,add_protected]) | audit([limit]). mode=enforce|dry_run.",
    "inputSchema": {
-    "oneOf": [
-     {
-      "properties": {
-       "action": {
-        "const": "policy"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "policy"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "audit"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "audit"
-     }
-    ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "policy",
        "audit"
@@ -3696,7 +3464,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -3716,30 +3484,6 @@
    },
    "description": "Full exportable diagnostic snapshot (including optional logs/project/RTOS). Prefer capture_state for fast halted PC/stack/locals triage. scope=full([include_project,include_rtos,include_logs,log_limit,project_root]) | rtos.",
    "inputSchema": {
-    "oneOf": [
-     {
-      "properties": {
-       "scope": {
-        "const": "full"
-       }
-      },
-      "required": [
-       "scope"
-      ],
-      "title": "full"
-     },
-     {
-      "properties": {
-       "scope": {
-        "const": "rtos"
-       }
-      },
-      "required": [
-       "scope"
-      ],
-      "title": "rtos"
-     }
-    ],
     "properties": {
      "include_logs": {
       "description": "Include captured RTT logs.",
@@ -3758,11 +3502,10 @@
       "type": "integer"
      },
      "project_root": {
-      "description": "Optional project root for discovery.",
+      "description": "Project root for discovery.",
       "type": "string"
      },
      "scope": {
-      "description": "Which operation to perform.",
       "enum": [
        "full",
        "rtos"
@@ -3770,7 +3513,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -3800,8 +3543,21 @@
       "required": [
        "action",
        "level"
-      ],
-      "title": "select"
+      ]
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "variables"
+       },
+       "level": {
+        "description": "Frame level to select first (0 = innermost).",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "action"
+      ]
      },
      {
       "properties": {
@@ -3811,28 +3567,11 @@
       },
       "required": [
        "action"
-      ],
-      "title": "source"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "variables"
-       },
-       "level": {
-        "description": "Optional frame level to select first (0 = innermost).",
-        "type": "integer"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "variables"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "select",
        "source",
@@ -3857,7 +3596,7 @@
       "type": "string"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      }
     },
@@ -3877,52 +3616,16 @@
    },
    "description": "Session/transport diagnostics. what=health([reconnect]) | events | server_logs.",
    "inputSchema": {
-    "oneOf": [
-     {
-      "properties": {
-       "what": {
-        "const": "health"
-       }
-      },
-      "required": [
-       "what"
-      ],
-      "title": "health"
-     },
-     {
-      "properties": {
-       "what": {
-        "const": "events"
-       }
-      },
-      "required": [
-       "what"
-      ],
-      "title": "events"
-     },
-     {
-      "properties": {
-       "what": {
-        "const": "server_logs"
-       }
-      },
-      "required": [
-       "what"
-      ],
-      "title": "server_logs"
-     }
-    ],
     "properties": {
      "reconnect": {
       "description": "If true, try to reconnect the GDB client to the running server.",
       "type": "boolean"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "what": {
-      "description": "Which operation to perform.",
       "enum": [
        "health",
        "events",
@@ -3945,20 +3648,9 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. Prefer reset_target(strategy='cold') for a self-confirming cold reboot with automatic GDB reconnect. action=describe | power(state[,channel,channels,confirm]) | data(state[,channel,channels,exclusive,confirm]) | cycle([channel,channels,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). state=on|off; power/data/cycle require confirm=true while THIS session's own GDB server is live (local mode checks only the calling session; reset_target(strategy=cold) and recover_session are the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack.",
+   "description": "Programmable USB hub: per-port power, USB2 data lines, cold boot, and V/I sampling. Prefer reset_target(strategy='cold') for a self-confirming cold reboot with automatic GDB reconnect. action=describe | power(state[,channel,channels,confirm]) | data(state[,channel,channels,exclusive,confirm]) | cycle([channel,channels,off_ms,settle_ms,confirm]) | measure([channel,duration_sec,interval_sec,all_channels]) | discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). state=on|off; power/data/cycle require confirm=true while THIS session's own GDB server is live (local mode checks only the calling session; reset_target(strategy=cold) and session(action=recover) are the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack.",
    "inputSchema": {
     "oneOf": [
-     {
-      "properties": {
-       "action": {
-        "const": "describe"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "describe"
-     },
      {
       "properties": {
        "action": {
@@ -3968,8 +3660,7 @@
       "required": [
        "action",
        "state"
-      ],
-      "title": "power"
+      ]
      },
      {
       "properties": {
@@ -3980,41 +3671,7 @@
       "required": [
        "action",
        "state"
-      ],
-      "title": "data"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "cycle"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "cycle"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "measure"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "measure"
-     },
-     {
-      "properties": {
-       "action": {
-        "const": "discover"
-       }
-      },
-      "required": [
-       "action"
-      ],
-      "title": "discover"
+      ]
      },
      {
       "properties": {
@@ -4036,13 +3693,26 @@
       },
       "required": [
        "action"
-      ],
-      "title": "dashboard"
+      ]
+     },
+     {
+      "properties": {
+       "action": {
+        "enum": [
+         "describe",
+         "cycle",
+         "measure",
+         "discover"
+        ]
+       }
+      },
+      "required": [
+       "action"
+      ]
      }
     ],
     "properties": {
      "action": {
-      "description": "Which operation to perform.",
       "enum": [
        "describe",
        "power",
@@ -4106,7 +3776,7 @@
       "type": "integer"
      },
      "session": {
-      "description": "Optional debug-session name. Omit for the default target.",
+      "description": "Named debug session; omit for the default target.",
       "type": "string"
      },
      "settle_ms": {

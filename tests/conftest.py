@@ -30,9 +30,14 @@ def _isolate_profile_memory_and_enable_design_tools(tmp_path, monkeypatch):
 
     Design tools stay listed in tests. Production leaves them unlisted until
     STM32_GDB_MCP_DESIGN=1; a test that checks that default deletes the variable.
+
+    Tests also run against the FULL surface (STM32_GDB_MCP_COMPACT=0), which is
+    what they were written for. Production defaults to compact; a test that checks
+    compact behaviour sets the variable to 1 (or deletes it to check the default).
     """
     monkeypatch.setenv("STM32_GDB_MCP_STATE_DIR", str(tmp_path / "stm32-gdb-mcp-state"))
     monkeypatch.setenv("STM32_GDB_MCP_DESIGN", "1")
+    monkeypatch.setenv("STM32_GDB_MCP_COMPACT", "0")
 
 from mcp_server.debug_profile import deep_merge  # noqa: E402
 

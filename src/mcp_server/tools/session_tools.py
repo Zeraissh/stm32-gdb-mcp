@@ -8,6 +8,7 @@ from ..error_taxonomy import classify_error, refine_target_unreachable
 from ..reliability import retry_call
 from ..self_check import evaluate_self_check, read_dbgmcu_idcode
 from ..server_metadata import server_info
+from ..session_discovery import discover_start_config
 from ..tool_response import content_error, content_success
 from ._helpers import autoload_symbols, core_state, hub_binding, recover_current_session
 from .context import ToolContext
@@ -76,6 +77,34 @@ def _adapter_speed_khz(args: list[str]) -> int | None:
     return None
 
 
+def _auto_discover(ctx: ToolContext, arguments: dict, profile: dict) -> dict | None:
+    """Fill an empty profile from the project directory (see session_discovery).
+
+    Runs only when the call could not otherwise proceed: no server_type anywhere,
+    or openocd with neither server_args nor an MCU to infer them from.
+    """
+    server_type = arguments.get("server_type") or profile.get("server_type")
+    needs_type = not server_type
+    needs_mcu = ((server_type or "openocd") == "openocd" and not arguments.get("server_args")
+                 and not profile.get("server_args") and not profile.get("mcu"))
+    if not (needs_type or needs_mcu):
+        return None
+    found = discover_start_config(profile)
+    report: dict = {"project_root": found.get("project_root"), "root_source": found.get("root_source")}
+    if found.get("config_path"):
+        from .config_tools import load_debug_config
+
+        load_debug_config(ctx, {"path": found["config_path"]})
+        report["config_loaded"] = found["config_path"]
+    updates = {k: v for k, v in found["profile_updates"].items() if not ctx.debug_profile.get().get(k)}
+    if updates:
+        ctx.debug_profile.update(updates)
+        report["profile_set"] = updates
+    if found.get("notes"):
+        report["notes"] = found["notes"]
+    return report
+
+
 @register(Tool(
     name="start_debug_session",
     description="Starts the specified GDB Server (openocd, stlink, jlink) and connects the GDB Client to it. "
@@ -85,7 +114,7 @@ def _adapter_speed_khz(args: list[str]) -> int | None:
     inputSchema={
         "type": "object",
         "properties": {
-            "server_type": {"type": "string", "enum": ["openocd", "stlink", "jlink"], "description": "Type of debug server backend."},
+            "server_type": {"type": "string", "enum": ["openocd", "stlink", "jlink", "remote"], "description": "Type of debug server backend. 'remote' starts nothing and attaches to a GDB server already listening (Renode, QEMU, a hand-started OpenOCD): server_args=['host:port'] or ['port'], default localhost:3333."},
             "server_args": {"type": "array", "items": {"type": "string"}, "description": "Optional args for the server e.g. ['-f', 'interface/stlink.cfg', '-f', 'target/stm32f4x.cfg']"},
             "probe": {"type": "string", "description": "Optional OpenOCD probe type: stlink, jlink, or cmsis-dap. Falls back to the profile, then a unique detected probe."},
             "serial": {"type": "string", "description": "Probe/ST-Link serial to select a specific board (for concurrent multi-target). Auto-added as 'adapter serial <serial>'."},
@@ -105,6 +134,9 @@ def _adapter_speed_khz(args: list[str]) -> int | None:
 ))
 def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     profile = ctx.debug_profile.get()
+    discovered = _auto_discover(ctx, arguments, profile)
+    if discovered is not None:
+        profile = ctx.debug_profile.get()
     server_type = arguments.get("server_type") or profile.get("server_type")
     if not server_type:
         # "the profile does not define it" reads as "you set the wrong field" when
@@ -121,6 +153,7 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
             f"server_type is required and {detail}.",
             code="missing_argument",
             suggested_next_actions=["load_debug_config", "set_debug_profile"],
+            data={"auto_discovered": discovered} if discovered else None,
         )]
     server_args_source: str | None
     if "server_args" in arguments:
@@ -190,6 +223,7 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
                 f"or set debug profile fields first (missing: {', '.join(missing)}).",
                 code="invalid_target_config",
                 suggested_next_actions=["set_debug_profile", "load_debug_config", "suggest_server_args"],
+                data={"auto_discovered": discovered} if discovered else None,
             )]
     if server_type == "openocd":
         # Concurrency: a named session gets a distinct gdb_port, and a per-board
@@ -237,6 +271,24 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     elif server_type == "stlink" and ctx.sess.id != "default" and getattr(ctx.sess, "gdb_port", None):
         if not any(a in ("-p", "--port", "--port-number") for a in args if isinstance(a, str)):
             args += ["-p", str(ctx.sess.gdb_port)]
+    elif server_type == gdb_manager_module.REMOTE_SERVER_TYPE:
+        # Nothing is spawned, so the only things to get wrong are the endpoint's
+        # spelling and its host. Say so here rather than as a connect failure.
+        try:
+            remote_host, _remote_port = gdb_manager_module.parse_remote_endpoint(args)
+        except ValueError as exc:
+            return [content_error(
+                str(exc), code="invalid_argument",
+                suggested_next_actions=['session(action=start, server_type="remote", server_args=["localhost:3333"])'],
+            )]
+        if not gdb_manager_module.is_local_host(remote_host):
+            return [content_error(
+                f"server_type='remote' currently attaches to localhost only, got host {remote_host!r}. "
+                "Forward the remote GDB port to this machine (e.g. ssh -L 3333:<host>:3333) and pass "
+                "server_args=['localhost:3333'].",
+                code="invalid_argument",
+                suggested_next_actions=['session(action=start, server_type="remote", server_args=["localhost:3333"])'],
+            )]
 
     explicit_port = _explicit_port_from_args(server_type, args)
     if explicit_port is not None:
@@ -341,6 +393,8 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         "detected_probe": detected_probe,
         "adopted_server": adopted,
     }
+    if discovered:
+        data["auto_discovered"] = discovered
     if adopted:
         # Never let this pass silently: the server we attached to was configured by
         # someone else and may be pointed at a different board, so the requested
@@ -460,7 +514,7 @@ def detect_probe(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     description="Returns the correct OpenOCD server_args for an MCU family + probe (e.g. "
                 "STM32L431 + stlink -> ['-f','interface/stlink.cfg','-f','target/stm32l4x.cfg']) "
                 "and validates the config files exist in OpenOCD's bundled scripts dir. Call "
-                "this to get start_debug_session args — do NOT search the disk for .cfg files.",
+                "this to get session(action=start) args — do NOT search the disk for .cfg files.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -525,7 +579,7 @@ def set_adapter_speed(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     name="recover_session",
     description="Recovers a dropped or wedged session: cleanly tears down the GDB client and "
                 "server, then restarts the server (with retry/backoff for a busy probe) using "
-                "the last start_debug_session arguments and reconnects. Use after a "
+                "the last session(action=start) arguments and reconnects. Use after a "
                 "probe_unavailable or connection_lost error. When a programmable USB hub is "
                 "configured (debug_profile hub.channel), a retry that cannot fix the probe "
                 "escalates to toggling its USB data lines and then power-cycling the port -- "
@@ -718,7 +772,7 @@ def get_gdb_server_logs(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     name="list_sessions",
     description="Lists all debug target sessions (the 'default' one plus any named) with "
                 "their liveness and port. To debug MULTIPLE boards at once, pass a 'session' "
-                "argument (any string) to any tool — e.g. start_debug_session(session='rackA', "
+                "argument (any string) to any tool — e.g. session(action=start, session='rackA', "
                 "...) — and each gets fully isolated state.",
     inputSchema={"type": "object", "properties": {}}
 ))

@@ -22,6 +22,8 @@ def test_success_response_wraps_data_and_next_actions():
         "ok": True,
         "data": {"value": 42},
         "suggested_next_actions": ["snapshot(scope=full)"],
+        # The same suggestion, as a call an agent can issue without parsing prose.
+        "next_calls": [{"tool": "snapshot", "args": {"scope": "full"}}],
     }
 
 

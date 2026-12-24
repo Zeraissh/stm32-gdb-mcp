@@ -19,7 +19,7 @@ def test_no_session_maps_to_start_session():
     c = classify_error("GDB is not running.")
 
     assert c["code"] == "no_session"
-    assert "start_debug_session" in c["suggested_next_actions"]
+    assert "session(action=start)" in c["suggested_next_actions"]
 
 
 def test_no_symbols_suggests_flashing():

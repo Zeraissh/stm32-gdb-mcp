@@ -77,7 +77,8 @@ and `tool_help` exposes full schemas.
 
 `deploy.py` installs the server, writes the IDE's MCP config, and drops a project-aware rules
 file into your firmware project. Per-client config snippets and the rules template are in
-[`docs/install-ides.md`](docs/install-ides.md). Compact mode is on by default.
+[`docs/install-ides.md`](docs/install-ides.md). Compact mode is on by default; set
+`STM32_GDB_MCP_COMPACT=0` to list the full catalog.
 PyPI/console installs also expose `stm32-gdb-mcp-check-env`, `stm32-gdb-mcp-install`,
 `stm32-gdb-mcp-deploy`, and `stm32-gdb-mcp-digest` (local flight-recorder & issue digest).
 
@@ -281,17 +282,22 @@ mode it runs inside this server (`state=off` stops it) and lists its debug sessi
 Every tool returns a stable JSON envelope inside the MCP `TextContent` transport:
 
 ```json
-{ "ok": true, "data": {}, "error": null, "raw_response": null, "suggested_next_actions": [] }
+{ "ok": true, "data": {}, "error": null, "raw_response": null, "suggested_next_actions": [], "next_calls": [], "truncated": null }
 ```
 
 Human-readable text lives in `data.message` / `error.message`; raw GDB output stays in
 `raw_response` when it aids diagnosis. Errors carry a `code` (e.g. `target_unresponsive`).
-Modern MCP clients also receive identical native `structuredContent`, with `isError=true`
-on failures.
+`next_calls` holds the machine-executable `{tool, args}` form of concrete suggestions so
+agents can issue them without parsing prose. Oversized responses are trimmed cleanly inside
+`STM32_GDB_MCP_MAX_OUTPUT_CHARS` (default `24000`, `0` = off) with a `truncated.result_id`
+handle that pages the full payload via `get_result`. Long operations (`build_firmware`,
+`flash_and_run`, `run_and_wait`, `batch`) emit MCP progress notifications when the client
+supplies a `progressToken`. Modern MCP clients also receive identical native
+`structuredContent`, with `isError=true` on failures.
 
 ## Agent guidance — three layers
 
-1. **Inline** — most results carry `suggested_next_actions` (the next loop step).
+1. **Inline** — most results carry `suggested_next_actions` and executable `next_calls`.
 2. **Always-on** — the server's `instructions` inject automatically.
 3. **On-demand** — skills: [`stm32-debug`](skills/stm32-debug/SKILL.md) (bring-up, HardFault, hang,
    minimal repro, replayable scenarios) and [`stm32-instrument`](skills/stm32-instrument/SKILL.md)
@@ -300,7 +306,10 @@ on failures.
 ## Repeatable config
 
 Load a YAML debug profile so sessions reproduce across clients:
-`debug_config(action=load, path="mcp/board.yaml")`.
+`debug_config(action=load, path="mcp/board.yaml")`. If you skip configuration and call
+`session(action=start)` with no arguments, the server auto-discovers a single debug YAML,
+CubeMX `.ioc` / Keil `<Device>` MCU, ELF symbols, and a unique probe from the project root
+(`debug_profile.project_root`, `STM32_GDB_MCP_PROJECT_ROOT`, or the working directory).
 
 ```yaml
 mcu: STM32L431CCUx
@@ -341,7 +350,9 @@ python -m build && python scripts/check_dist_contents.py dist/*
 - [`docs/install-ides.md`](docs/install-ides.md) — per-IDE install + rules template
 - [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) — common failures + recovery
 - [`docs/hil-validation.md`](docs/hil-validation.md) — HIL validation (`STM32_GDB_MCP_HIL=1`)
+- [`evals/renode/README.md`](evals/renode/README.md) — hardware-free Renode end-to-end agent evals (`server_type="remote"`)
 - `CONTRIBUTING.md`, `SECURITY.md`, [`docs/release.md`](docs/release.md)
 
 Hardware validation runs on a self-hosted runner labeled `stm32`; normal CI is hardware-free
 (lint, tests, compile, packaging).
+

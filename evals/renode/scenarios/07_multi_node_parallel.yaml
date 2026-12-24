@@ -1,0 +1,100 @@
+name: multi_node_parallel_batch
+description: >-
+  Two independent Renode STM32L151 nodes debugged concurrently through two named
+  MCP sessions (node_a and node_b) using batch(parallel=true) and
+  batch_read(parallel=true): patch g_divisor to 4 on node_a and 5 on node_b,
+  then verify independent results (25 vs 20) with no cross-session bleed.
+simulator: renode
+firmware: stm32l151_faultdemo
+nodes: 2
+steps:
+  - name: configure profiles for node_a and node_b
+    tool: batch
+    args:
+      parallel: true
+      steps:
+        - {tool: debug_profile, args: {session: node_a, action: set, mcu: "${MCU}", elf_path: "${ELF}"}}
+        - {tool: debug_profile, args: {session: node_b, action: set, mcu: "${MCU}", elf_path: "${ELF}"}}
+    expect: {ok: true}
+
+  - name: start both remote sessions in parallel
+    tool: batch
+    args:
+      parallel: true
+      steps:
+        - {tool: session, args: {session: node_a, action: start, server_type: remote, server_args: ["localhost:${GDB_PORT_1}"]}}
+        - {tool: session, args: {session: node_b, action: start, server_type: remote, server_args: ["localhost:${GDB_PORT_2}"]}}
+    expect: {ok: true}
+
+  - name: list active sessions
+    tool: session
+    args: {action: list}
+    expect:
+      ok: true
+      text_contains: [node_a, node_b]
+
+  - name: release both simulator clocks
+    renode: start
+    node: all
+
+  - name: break on app_init on both nodes in parallel
+    tool: batch
+    args:
+      parallel: true
+      steps:
+        - {tool: breakpoint, args: {session: node_a, action: set, location: app_init}}
+        - {tool: breakpoint, args: {session: node_b, action: set, location: app_init}}
+    expect: {ok: true}
+
+  - name: run both nodes to app_init in parallel
+    tool: batch
+    args:
+      parallel: true
+      steps:
+        - {tool: execution, args: {session: node_a, action: run_and_wait, timeout_sec: 20}}
+        - {tool: execution, args: {session: node_b, action: run_and_wait, timeout_sec: 20}}
+    timeout_sec: 45
+    expect:
+      ok: true
+      text_contains: [app_init]
+
+  - name: patch g_divisor differently on node_a (4) and node_b (5)
+    tool: batch
+    args:
+      parallel: true
+      steps:
+        - {tool: typed_memory, args: {session: node_a, action: write, address: "&g_divisor", width_bits: 32, value: "4"}}
+        - {tool: typed_memory, args: {session: node_b, action: write, address: "&g_divisor", width_bits: 32, value: "5"}}
+    expect: {ok: true}
+
+  - name: run both nodes past process_config in parallel
+    tool: batch
+    args:
+      parallel: true
+      steps:
+        - {tool: execution, args: {session: node_a, action: run_for_duration, duration_sec: 0.3}}
+        - {tool: execution, args: {session: node_b, action: run_for_duration, duration_sec: 0.3}}
+    expect: {ok: true}
+
+  - name: verify independent results (25 vs 20) via batch_read(parallel=true)
+    tool: batch_read
+    args:
+      parallel: true
+      steps:
+        - {tool: read_variable, args: {session: node_a, name: g_result}}
+        - {tool: read_variable, args: {session: node_b, name: g_result}}
+    expect:
+      ok: true
+      paths:
+        data.results[0].data.value: "25"
+        data.results[1].data.value: "20"
+
+  - name: stop both sessions
+    tool: batch
+    args:
+      parallel: true
+      steps:
+        - {tool: session, args: {session: node_a, action: stop}}
+        - {tool: session, args: {session: node_b, action: stop}}
+    expect: {ok: true}
+    always_run: true

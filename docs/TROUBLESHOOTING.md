@@ -46,11 +46,11 @@ merged form:
 
 ## Compact mode and discovery
 
-Set `STM32_GDB_MCP_COMPACT=1` in the MCP server environment. Compact mode exposes the core
+Compact mode is on by default (`STM32_GDB_MCP_COMPACT` unset or `1`). It exposes the core
 debug loop (session, build/flash, execution, breakpoints, inspection, fault triage, RTOS,
 logging, serial, hub, batch/call). Every other debug tool stays reachable through `call` /
-`call_read` and discoverable with `tool_help`. Remove the variable to expose the rest of
-the debug catalog. Netlist, clock, framework, and acceptance tools stay unlisted until
+`call_read` and discoverable with `tool_help`. Set `STM32_GDB_MCP_COMPACT=0` (or `false` / `off`)
+to expose the rest of the debug catalog. Netlist, clock, framework, and acceptance tools stay unlisted until
 `STM32_GDB_MCP_DESIGN=1`; `call` can still run them. Restart the MCP client after changing
 either variable. If discovery fails before any tool is listed, read
 `stm32-gdb-mcp/startup.log` in the system temp directory.

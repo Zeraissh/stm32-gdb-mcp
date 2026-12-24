@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-import os
+import json
+import re
 from copy import deepcopy
 
 from mcp.types import Tool, ToolAnnotations
+
+from .env_flags import compact_mode_enabled, design_mode_enabled  # noqa: F401 - re-exported
 
 RENAMED_TOOLS = {
     **{
@@ -167,7 +170,7 @@ MERGED = {
         "measure([channel,duration_sec,interval_sec,all_channels]) | "
         "discover([apply,force,settle_sec]) | dashboard([state,port,interval_sec,open_browser]). "
         "state=on|off; power/data/cycle require confirm=true while THIS session's own GDB server is live "
-        "(local mode checks only the calling session; reset_target(strategy=cold) and recover_session are "
+        "(local mode checks only the calling session; reset_target(strategy=cold) and session(action=recover) are "
         "the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack."),
 }
 
@@ -206,13 +209,193 @@ def canonicalize_suggested_action(action: str) -> str:
         return f"{family}({disc}={choice}, {args})"
     return f"{family}({disc}={choice})"
 
+
+# Dispatchers defined inline in server.py rather than through the registry.
+_INLINE_TOOL_NAMES = frozenset({"batch", "batch_read", "call", "call_read", "run_scenario"})
+_CALL_EXPR = re.compile(r"^([a-z][a-z0-9_]*)(?:\((.*)\))?$", re.DOTALL)
+
+
+def known_tool_names() -> set[str]:
+    """Every name ``call`` can dispatch: registered singles, families, inline dispatchers."""
+    from .tools.registry import REGISTRY  # lazy: the tools package imports this module
+
+    return set(REGISTRY) | set(MERGED) | set(_INLINE_TOOL_NAMES)
+
+
+def _split_top_level(text: str) -> list[str]:
+    parts: list[str] = []
+    current: list[str] = []
+    depth = 0
+    for ch in text:
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+        if ch == "," and depth == 0:
+            parts.append("".join(current))
+            current = []
+        else:
+            current.append(ch)
+    parts.append("".join(current))
+    return [part.strip() for part in parts if part.strip()]
+
+
+def _literal(value: str) -> object:
+    """``true``/``false``/``null``/numbers as JSON values; anything else stays a string."""
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        return value[1:-1]
+    lowered = value.lower()
+    if lowered in ("true", "false"):
+        return lowered == "true"
+    if lowered in ("null", "none"):
+        return None
+    if re.fullmatch(r"-?(0x[0-9a-fA-F]+|\d+)", value):
+        return int(value, 0)
+    return value
+
+
+def _parse_simple_args(text: str) -> dict[str, object] | None:
+    """``"action=load, enable=false"`` -> ``{"action": "load", "enable": False}``; None if not k=v pairs."""
+    args: dict[str, object] = {}
+    for part in _split_top_level(text):
+        key, sep, value = part.partition("=")
+        key = key.strip()
+        if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            return None
+        args[key] = _literal(value.strip())
+    return args
+
+
+def tool_ref(expr: str) -> str:
+    """How an agent on THIS surface should write the call ``expr``.
+
+    Legacy names become their family form first. A tool the client can see is
+    returned as-is; a tool compact mode hides is wrapped in ``call_read`` (when
+    the call only reads) or ``call`` -- many clients refuse to send a tool name
+    that is not in their list, so ``snapshot(scope=rtos)`` is not something a
+    compact-mode agent can actually do, while
+    ``call_read(tool="snapshot", args={"scope": "rtos"})`` is.
+
+    Anything that is not a ``name`` / ``name(args)`` expression naming a real
+    tool (prose such as "halt the core") is returned unchanged.
+    """
+    if not isinstance(expr, str):
+        return expr
+    canon = canonicalize_suggested_action(expr)
+    match = _CALL_EXPR.match(canon.strip())
+    if not match:
+        return canon
+    name, args_text = match.group(1), (match.group(2) or "").strip()
+    if name in MERGED_AWAY or name not in known_tool_names() or client_visible(name):
+        return canon
+    args = _parse_simple_args(args_text) if args_text else {}
+    wrapper = "call_read" if read_only_dispatch_target(name, args or {}) is not None else "call"
+    if args is None:
+        return f'{wrapper}(tool="{name}", args={{{args_text}}})'
+    if not args:
+        return f'{wrapper}(tool="{name}")'
+    rendered = ", ".join(f'"{key}": {json.dumps(value)}' for key, value in args.items())
+    return f'{wrapper}(tool="{name}", args={{{rendered}}})'
+
+
+_PLACEHOLDER = re.compile(r"\.\.\.|^<.*>$|^[A-Z]$")
+
+
+def _concrete(value: object) -> bool:
+    if isinstance(value, str):
+        return not _PLACEHOLDER.search(value.strip())
+    if isinstance(value, list):
+        return all(_concrete(v) for v in value)
+    if isinstance(value, dict):
+        return all(_concrete(v) for v in value.values())
+    return True
+
+
+def _required_args(name: str, args: dict) -> list[str] | None:
+    """Required arguments of ``name`` as called with ``args``; None if the call cannot resolve."""
+    from .tools.registry import REGISTRY  # lazy: the tools package imports this module
+
+    if name in MERGED:
+        discriminator, mapping, *_ = MERGED[name]
+        disc = args.get(discriminator)
+        target = mapping.get(disc) if isinstance(disc, str) else None
+        if target is None:
+            return None
+        spec = REGISTRY.get(target)
+        required = list(spec.tool.inputSchema.get("required") or []) if spec else []
+        return [*required, discriminator]
+    spec = REGISTRY.get(name)
+    return list(spec.tool.inputSchema.get("required") or []) if spec else None
+
+
+def structured_call(expr: str) -> dict | None:
+    """``{"tool", "args"}`` an agent or orchestrator can send as-is, or None.
+
+    Only for a suggestion that names a real tool and supplies every required
+    argument with a concrete value -- ``read_memory(address=..., length=4)`` or a
+    bare family name is guidance, not a call, and is left to the string form.
+    A tool this surface hides is wrapped in call_read/call, exactly like
+    :func:`tool_ref`, so the structured form never names an unsendable tool.
+    """
+    if not isinstance(expr, str):
+        return None
+    canon = canonicalize_suggested_action(expr)
+    match = _CALL_EXPR.match(canon.strip())
+    if not match:
+        return None
+    name, args_text = match.group(1), (match.group(2) or "").strip()
+    if name in _INLINE_TOOL_NAMES or name in MERGED_AWAY or name not in known_tool_names():
+        return None
+    args = _parse_simple_args(args_text) if args_text else {}
+    if args is None or not _concrete(args):
+        return None
+    required = _required_args(name, args)
+    if required is None or any(key not in args for key in required):
+        return None
+    if client_visible(name):
+        return {"tool": name, "args": args}
+    wrapper = "call_read" if read_only_dispatch_target(name, args) is not None else "call"
+    return {"tool": wrapper, "args": {"tool": name, "args": args}}
+
+
+# A legacy name in prose: not part of a longer identifier, not a quoted tool-name
+# literal (call(tool='start_debug_session') still dispatches and is left alone),
+# not an attribute/path segment, not already a discriminator value
+# (execution(action=run_and_wait), action=continue|halt|run_and_wait). Underscore-free legacy names ("step", "sizeof")
+# are ordinary words too often to rewrite blindly, so only names with "_" qualify.
+_LEGACY_IN_TEXT = re.compile(
+    r"(?<![\w'\"./=|-])("
+    + "|".join(sorted((re.escape(n) for n in _CANONICAL_ACTION_MAP if "_" in n), key=len, reverse=True))
+    + r")(\(([^()]*)\))?(?![\w'\"|=])"
+)
+
+
+def canonicalize_text(text: str) -> str:
+    """Rewrite legacy tool names inside an agent-facing message to their family form.
+
+    ``suggested_next_actions`` were already canonical, but the message beside them
+    still said ``start_debug_session`` / ``recover_session`` / ``halt_execution``,
+    so one envelope taught two names for the same operation.
+    """
+    if not isinstance(text, str) or not text:
+        return text
+
+    def _sub(match: re.Match) -> str:
+        name, call, inner = match.group(1), match.group(2), match.group(3)
+        if call is None:
+            return canonicalize_suggested_action(name)
+        return canonicalize_suggested_action(f"{name}({inner})" if inner.strip() else name)
+
+    return _LEGACY_IN_TEXT.sub(_sub, text)
+
+
 SESSION_PROPERTY = {
     "type": "string",
-    "description": "Optional debug-session name. Omit for the default target.",
+    "description": "Named debug session; omit for the default target.",
 }
 
 READ_ONLY_TOOLS = {
-    "tool_help", "mcp_info", "inspect_project", "read_memory", "read_variable", "read_call_stack",
+    "tool_help", "mcp_info", "get_result", "inspect_project", "read_memory", "read_variable", "read_call_stack",
     "read_registers", "read_peripheral_register", "decode_peripheral_register",
     "inspect_symbol", "frame", "snapshot", "get_session",
     "list_sessions", "analyze_stack", "diagnose_fault", "detect_rtos", "read_freertos",
@@ -255,20 +438,17 @@ OPEN_WORLD_TOOLS = {"report_issue", "build_firmware"}
 READ_ONLY_DISPATCH_EXCLUDED = {"call", "call_read", "batch", "batch_read", "run_scenario"}
 
 
-def design_mode_enabled() -> bool:
-    return bool(os.environ.get("STM32_GDB_MCP_DESIGN"))
-
-
 def client_visible(name: str) -> bool:
     """True when ``list_tools`` should advertise ``name`` to this client.
 
-    Compact mode keeps the debug loop. Design mode is a separate switch: the
-    netlist/clock/acceptance tools stay out of a debug client's list until
-    ``STM32_GDB_MCP_DESIGN`` is set. ``call`` can still run a hidden name.
+    Compact mode (the default; ``STM32_GDB_MCP_COMPACT=0`` turns it off) keeps
+    the debug loop. Design mode is a separate switch: the netlist/clock/acceptance
+    tools stay out of a debug client's list until ``STM32_GDB_MCP_DESIGN`` is set.
+    ``call`` can still run a hidden name.
     """
     if name in DESIGN_TOOLS and not design_mode_enabled():
         return False
-    if os.environ.get("STM32_GDB_MCP_COMPACT") and name not in CORE_TOOLS:
+    if compact_mode_enabled() and name not in CORE_TOOLS:
         return False
     return True
 
@@ -437,7 +617,7 @@ def _decorate(tool: Tool) -> Tool:
     return tool.model_copy(
         deep=True,
         update={
-            "inputSchema": _with_session(tool.inputSchema),
+            "inputSchema": _trim_schema(_with_session(tool.inputSchema)),
             "annotations": _annotations(tool.name),
         },
     )
@@ -468,27 +648,20 @@ def _merged_tool(name: str, discriminator: str, mapping: dict, description: str,
         for choice, tool_name in mapping.items()
     }
     properties: dict = {
-        discriminator: {
-            "type": "string",
-            "enum": list(mapping),
-            "description": "Which operation to perform.",
-        },
+        # No description: the family's own description already lists every
+        # action with its arguments, so "Which operation to perform." was noise.
+        discriminator: {"type": "string", "enum": list(mapping)},
         "session": deepcopy(SESSION_PROPERTY),
     }
     local = {choice: _hoist(properties, schema["properties"]) for choice, schema in branches.items()}
-    return Tool(
-        name=name,
-        description=description,
-        inputSchema={
-            "type": "object",
-            "properties": properties,
-            "required": [discriminator],
-            "oneOf": [
-                _merged_branch(discriminator, choice, schema, local[choice])
-                for choice, schema in branches.items()
-            ],
-        },
-    )
+    one_of = _compact_branches(discriminator, [
+        _merged_branch(discriminator, choice, schema, local[choice])
+        for choice, schema in branches.items()
+    ])
+    input_schema: dict = {"type": "object", "properties": properties, "required": [discriminator]}
+    if one_of:
+        input_schema["oneOf"] = one_of
+    return Tool(name=name, description=description, inputSchema=input_schema)
 
 
 def _branch_schema(tool: Tool | None) -> dict:
@@ -528,11 +701,73 @@ def _same_shape(left: dict, right: dict) -> bool:
 
 
 def _merged_branch(discriminator: str, choice: str, schema: dict, local_properties: dict) -> dict:
+    # No "title": it repeated the const beside it, once per branch per family.
     return {
-        "title": choice,
         "properties": {discriminator: {"const": choice}, **local_properties},
         "required": list(dict.fromkeys([discriminator, *schema.get("required", [])])),
     }
+
+
+def _compact_branches(discriminator: str, branches: list[dict]) -> list[dict]:
+    """Fold the branches that say nothing beyond "action is one of these" into one.
+
+    A branch whose only content is its const and ``required: [discriminator]``
+    restates the enum already on the top-level property. Over a 27-tool surface
+    those were ~two dozen copies of the same three keys. Folding them into a
+    single ``enum`` branch keeps the oneOf exactly as strict (the consts were
+    already disjoint) while every branch that carries real information -- an
+    extra required argument or an action-local property -- keeps its own entry.
+    When no branch carries information the oneOf itself is redundant and goes.
+    """
+    plain: list[str] = []
+    rich: list[dict] = []
+    for branch in branches:
+        props = branch["properties"]
+        if set(props) == {discriminator} and branch["required"] == [discriminator]:
+            plain.append(props[discriminator]["const"])
+        else:
+            rich.append(branch)
+    if not rich:
+        return []
+    if len(plain) == 1:
+        rich.append({"properties": {discriminator: {"const": plain[0]}}, "required": [discriminator]})
+    elif plain:
+        rich.append({"properties": {discriminator: {"enum": plain}}, "required": [discriminator]})
+    return rich
+
+
+def branch_for(schema: dict, discriminator: str, choice: str) -> dict | None:
+    """The oneOf branch that admits ``choice`` (const or folded enum), if any."""
+    for branch in schema.get("oneOf", []):
+        spec = branch.get("properties", {}).get(discriminator, {})
+        if spec.get("const") == choice or choice in spec.get("enum", ()):
+            return branch
+    return None
+
+
+def _trim_description(text: str) -> str:
+    # "Optional ..." on a property that is not in `required` says nothing the
+    # schema does not; dozens of them add up on every tools/list.
+    for prefix in ("Optional: ", "Optional "):
+        if text.startswith(prefix) and len(text) > len(prefix):
+            rest = text[len(prefix):]
+            return rest[0].upper() + rest[1:]
+    return text
+
+
+def _trim_properties(properties: dict, required: list) -> None:
+    for prop, spec in properties.items():
+        if isinstance(spec, dict) and isinstance(spec.get("description"), str) and prop not in required:
+            spec["description"] = _trim_description(spec["description"])
+
+
+def _trim_schema(schema: dict) -> dict:
+    trimmed = deepcopy(schema)
+    required = list(trimmed.get("required", []))
+    _trim_properties(trimmed.get("properties", {}), required)
+    for branch in trimmed.get("oneOf", []):
+        _trim_properties(branch.get("properties", {}), required + list(branch.get("required", [])))
+    return trimmed
 
 
 def advertised_tools(base: list[Tool]) -> list[Tool]:

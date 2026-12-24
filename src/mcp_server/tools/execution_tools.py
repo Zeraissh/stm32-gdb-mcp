@@ -27,26 +27,20 @@ def _stop_event_next_actions(event: dict) -> list[str]:
 
 @register(Tool(
     name="reset_target",
-    description="Resets the target device. Can optionally halt immediately after reset. "
-                "strategy=\"cold\" removes target power through a configured programmable USB "
-                "hub before resetting, which is the only strategy that produces a true "
-                "power-on reset (RCC_CSR POR flag, cleared .noinit, drained RAM); it fails "
-                "rather than silently doing a warm reset when no hub channel is mapped. It "
-                "needs no confirm argument -- asking for a cold reset by name IS the "
-                "confirmation the hub guard wants -- and it stops the GDB session before the "
-                "cut, then re-establishes it.",
+    description="Resets the target, optionally halting after reset. strategy=\"cold\" cuts "
+                "power through the mapped programmable USB hub -- the only true power-on reset "
+                "(RCC_CSR POR flag, cleared .noinit, drained RAM). It fails rather than fall back "
+                "to a warm reset when no hub channel is mapped, needs no confirm (naming it IS "
+                "the confirmation), and stops then re-establishes the GDB session around the cut.",
     inputSchema={
         "type": "object",
         "properties": {
             "halt": {"type": "boolean", "description": "If true, halts the CPU immediately after reset."},
             "strategy": {"type": "string", "description":
-                "Optional reset strategy: default, under_reset, software, or cold (hub power "
-                "cycle). \"software\" issues soft_reset_halt, which resets through the debug "
-                "unit WITHOUT asserting SYSRESETREQ -- so RCC_CSR does not record it and its "
-                "sticky reset flags do not move; use \"default\" when the reset must be visible "
-                "there, e.g. when proving a cold boot by watching a sticky flag disappear. "
-                "\"under_reset\" is currently an alias of \"default\". The result's `note` says "
-                "which of these applied to the call you actually made."},
+                "default, under_reset (alias of default), software, or cold (hub power cycle). "
+                "\"software\" is soft_reset_halt: it never asserts SYSRESETREQ, so RCC_CSR's "
+                "sticky reset flags do not move -- use \"default\" when the reset must show "
+                "there (e.g. proving a cold boot). The result's `note` says which applied."},
             "command": {"type": "string", "description": "Optional custom GDB monitor reset command."}
         },
         "required": ["halt"]
@@ -225,7 +219,7 @@ def halt_execution(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     name="run_and_wait",
     description="Resumes the target and waits, returning a structured stop event "
                 "(reason, symbolized frame, breakpoint id, signal) or a timeout. "
-                "Use this instead of continue_execution + polling to close the debug loop.",
+                "Use this instead of execution(action=continue) + polling to close the debug loop.",
     inputSchema={
         "type": "object",
         "properties": {

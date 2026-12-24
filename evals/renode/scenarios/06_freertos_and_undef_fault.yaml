@@ -1,0 +1,108 @@
+name: freertos_and_undef_fault
+description: >-
+  End-to-end FreeRTOS inspection (detect, current_task, task_lists, heap,
+  snapshot scope=rtos) against real STM32 SRAM + DWARF symbols on Renode,
+  followed by triggering a UsageFault / UNDEFINSTR and verifying
+  reconstruct_fault_context + analyze_stack.
+simulator: renode
+firmware: stm32l151_evalkit
+steps:
+  - name: profile (mcu + elf)
+    tool: debug_profile
+    args: {action: set, mcu: "${MCU}", elf_path: "${ELF}"}
+    expect: {ok: true}
+
+  - name: session start (remote)
+    tool: session
+    args: {action: start, server_type: remote, server_args: ["localhost:${GDB_PORT}"]}
+    expect: {ok: true}
+
+  - name: release the simulator clock
+    renode: start
+
+  - name: let firmware initialize RTOS state
+    tool: execution
+    args: {action: run_for_duration, duration_sec: 0.25}
+    expect: {ok: true}
+
+  - name: detect FreeRTOS
+    tool: read_freertos
+    args: {what: detect}
+    expect:
+      ok: true
+      paths:
+        data.detected: true
+        data.task_count: 3
+
+  - name: inspect current task
+    tool: read_freertos
+    args: {what: current_task}
+    expect:
+      ok: true
+      paths:
+        data.name: sensor_task
+        data.priority: 2
+
+  - name: inspect task lists (Ready + Delayed)
+    tool: read_freertos
+    args: {what: task_lists}
+    expect:
+      ok: true
+      paths:
+        data.Ready: {any: {name: sensor_task}}
+        data.Delayed: {any: {name: comm_task}}
+
+  - name: inspect heap
+    tool: read_freertos
+    args: {what: heap}
+    expect:
+      ok: true
+      paths:
+        data.free_bytes: 10240
+        data.total_heap_size: 16384
+
+  - name: full RTOS snapshot via call_read
+    tool: call_read
+    args: {tool: snapshot, args: {scope: rtos}}
+    expect:
+      ok: true
+      max_chars: 6000
+      text_contains: [sensor_task, comm_task, idle_task]
+
+  - name: breakpoint on HardFault_Handler
+    tool: breakpoint
+    args: {action: set, location: HardFault_Handler}
+    expect: {ok: true}
+
+  - name: trigger UNDEFINSTR via g_fault_trigger
+    tool: call
+    args: {tool: typed_memory, args: {action: write, address: "&g_fault_trigger", width_bits: 32, value: "1"}}
+    expect: {ok: true}
+
+  - name: run until HardFault_Handler
+    tool: execution
+    args: {action: run_and_wait, timeout_sec: 15}
+    timeout_sec: 30
+    expect:
+      ok: true
+      text_contains: [HardFault_Handler]
+
+  - name: reconstruct UNDEFINSTR fault context
+    tool: reconstruct_fault_context
+    args: {}
+    expect:
+      ok: true
+      max_chars: 8000
+      text_contains: [UNDEFINSTR, UsageFault, trigger_undef_fault]
+
+  - name: analyze stack bounds
+    tool: call_read
+    args: {tool: analyze_stack, args: {}}
+    expect:
+      ok: true
+
+  - name: session stop
+    tool: session
+    args: {action: stop}
+    expect: {ok: true}
+    always_run: true

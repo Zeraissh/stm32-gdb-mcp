@@ -1,0 +1,27 @@
+:name: stm32-gdb-mcp eval target (STM32L151, Cortex-M3)
+:description: Loads a firmware ELF on Renode's stock STM32L151 platform and exposes a GDB server.
+:
+: Variables (override with -e before including this script):
+:   $elf       firmware ELF to load (required)
+:   $gdb_port  TCP port for Renode's GDB server (default 3333)
+:
+: The stock platform (platforms/cpus/stm32l151.repl) ships with Renode and
+: models the Cortex-M3 core, NVIC/SysTick, flash at 0x08000000, SRAM at
+: 0x20000000, GPIO, EXTI, USART, SPI and a few timers. The eval firmware only
+: touches SCB registers and RAM, so nothing beyond the stock platform is needed.
+
+$gdb_port?=3333
+
+using sysbus
+mach create "stm32l151"
+machine LoadPlatformDescription @platforms/cpus/stm32l151.repl
+
+# Keep the simulator quiet: the harness reads Renode's log only on failure.
+logLevel 3
+
+sysbus LoadELF $elf
+
+# GDB server first, emulation started by the first GDB connection
+# (autostartEmulation=true), so the core is parked at the reset vector until
+# the MCP session attaches.
+machine StartGdbServer $gdb_port false

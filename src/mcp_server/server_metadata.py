@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from importlib import metadata
 
 from . import __version__
+from .env_flags import compact_mode_enabled
 from .startup_log import startup_log_path
-from .tool_surface import design_mode_enabled
+from .tool_surface import MERGED, client_visible, design_mode_enabled, tool_ref
 
-SERVER_INSTRUCTIONS = """\
+# Write tool references in their direct form (``snapshot(scope=rtos)``);
+# render_server_instructions() rewrites each one for the surface the client is
+# actually shown. ``{families}`` is generated from tool_surface.MERGED.
+SERVER_INSTRUCTIONS_TEMPLATE = """\
 STM32 on-chip debugging over GDB + OpenOCD/ST-Link/J-Link. Drive it as a loop:
 observe -> orient (symbolize) -> hypothesize -> act safely -> verify.
 
@@ -18,30 +23,22 @@ server is up). A tool missing from your list is still reachable: call(tool="<nam
 or several at once with batch. Reads go through call_read (or batch_read for several at once)
 so they skip the approval prompt that call and batch can raise. Netlist, clock, framework, and
 acceptance tools are unlisted unless STM32_GDB_MCP_DESIGN=1; call still runs them. If a tool you
-expect does not exist at all, call mcp_info before guessing which build is serving you. Schemas: tool_help.
+expect does not exist at all, call mcp_info before guessing which build is serving you. Schemas: tool_help(name=...).
 
-Families take a discriminator. session(action=start|stop|recover|get|list|close),
-execution(action=continue|halt|run_and_wait|run_for_duration|step),
-breakpoint(action=set|delete|list|watch),
-logging(action=start|stop|get|clear, channel=rtt|swo|uart),
-serial(action=ports|open|close|exchange|send|read),
-expressions(action=assert|capture|compare), debug_profile(action=get|set),
-debug_config(action=load|save|validate), read_registers(what=core|fault|cycle),
-inspect_symbol(what=size|type|address|resolve|functions|variables),
-frame(action=select|source|variables), read_freertos(what=detect|tasks|heap|queue|mutex|current_task),
-snapshot(scope=full|rtos). Old standalone names still work.
+{families}
 
 Workflow:
 1. call_read(tool="suggest_server_args", args={mcu, probe}) for OpenOCD -f args. Do not search the disk for .cfg files.
-2. session(action=start), then self_check before trusting any later read.
-3. debug_config(action=load) or debug_profile(action=set, mcu, elf_path, svd_path, build).
+2. session(action=start), then self_check before trusting any later read. With no arguments
+   and no profile it discovers the project (.ioc/.uvprojx, a debug YAML) and a unique probe.
+3. debug_config(action=load, path=...) or debug_profile(action=set, mcu, elf_path, svd_path, build).
    A successful load is remembered per session and reapplied after this process restarts.
    Unsaved set() edits are not. Nested blocks replace unless merge=true; replace is how a
    stale hub.map entry is removed.
 4. Prefer build_firmware(kind="auto", remember=true), flash_and_run(build=true), debug_until, and capture_state.
    Crashes: reconstruct_fault_context. Verify with expressions(action=compare) or expressions(action=assert).
-5. Hangs: execution(action=halt), capture_state, snapshot(scope=rtos), call_read(tool="sample_pc").
-   SWO text: call(tool="setup_swo"), then logging(action=start, channel="swo").
+5. Hangs: execution(action=halt), capture_state, snapshot(scope=rtos), sample_pc(enable=false).
+   SWO text: setup_swo(hclk_hz=...), then logging(action=start, channel="swo").
 
 Rules:
 - Reads require a HALTED core. target_unresponsive means call execution(action=halt) first.
@@ -52,17 +49,56 @@ Rules:
 - probe_unavailable or connection_lost: session(action=recover). Do not hard-kill OpenOCD.
   SWD is exclusive; reset with reset_target. The ST-Link virtual COM port can be read with
   logging(action=start, channel="uart") while SWD is active.
-- Follow suggested_next_actions.
+- Follow suggested_next_actions; next_calls holds the same steps as {tool, args} to send as-is.
 - Hub power and data cuts are destructive. Read the hub tool description before cutting
   power: confirm rules depend on whether a GDB server is live, and local mode is not the
   same check as the shared hub daemon. Without a hub, a wedged probe needs a physical replug.
 - Pass session="<name>" for another board. Each session has its own profile.
 
-Results are one JSON envelope: {ok, data?, error?, raw_response?, suggested_next_actions?}.
-Empty fields are omitted. Failures include raw GDB/MI records; successes include them only
-when STM32_GDB_MCP_VERBOSE=1. Calls are journaled (session(action=get)). Replay with run_scenario.
-An MCP bug, not a target bug: report_issue.
+Results are one JSON envelope: {ok, data?, error?, raw_response?, suggested_next_actions?,
+next_calls?, warnings?, truncated?}. Empty fields are omitted. An oversized result is cut to fit;
+pass truncated.result_id to get_result(result_id=...) (path/offset/limit page it). Failures include raw GDB/MI records; successes include them only
+when STM32_GDB_MCP_VERBOSE=1. Arguments a tool does not use are reported in warnings, and a
+likely typo is refused with the intended name. Calls are journaled (session(action=get)).
+Replay with run_scenario(path=...). An MCP bug, not a target bug: report_issue(mode=local).
 """
+
+# name(args) not preceded by an identifier/quote/dot character.
+_TOOL_EXPR = re.compile(r"(?<![\w\"'.])([a-z][a-z0-9_]*)\(([^()]*)\)")
+
+
+def _family_signature(name: str) -> str:
+    discriminator, mapping, *_ = MERGED[name]
+    extra = ", channel=rtt|swo|uart" if name == "logging" else ""
+    return f"{name}({discriminator}={'|'.join(mapping)}{extra})"
+
+
+def _families_paragraph() -> str:
+    # Listed families are not spelled out: each one's schema enum and description
+    # already name every action, so repeating them here cost ~350 chars per session.
+    hidden = [name for name in MERGED if not client_visible(name)]
+    text = "Families take a discriminator (action, what or scope)."
+    if hidden:
+        text += (
+            "\nUnlisted families (send them through call, or call_read when the action only reads): "
+            + ", ".join(_family_signature(n) for n in hidden) + "."
+        )
+    return text + " Old standalone names still work."
+
+
+def render_server_instructions() -> str:
+    """Server instructions for the tool surface this process advertises.
+
+    Compact mode (the default) hides most tools, and many clients refuse to send
+    a tool name that is not in their list -- so a static text that says
+    ``snapshot(scope=rtos)`` told compact-mode agents to make a call they could
+    not make. Every reference to a hidden tool is rewritten to its
+    ``call``/``call_read`` form; in full mode the text is unchanged.
+    Call after the tool registry is loaded (server.py does).
+    """
+    body = SERVER_INSTRUCTIONS_TEMPLATE.replace("{families}", "\0FAMILIES\0")
+    body = _TOOL_EXPR.sub(lambda m: tool_ref(m.group(0)), body)
+    return body.replace("\0FAMILIES\0", _families_paragraph())
 
 
 def _install_root() -> str:
@@ -130,7 +166,7 @@ def server_info() -> dict:
         # at, so it must not be the one that is sometimes wrong.
         "package_dir": os.path.dirname(os.path.abspath(__file__)),
         "install_root": root,
-        "compact_mode": bool(os.environ.get("STM32_GDB_MCP_COMPACT")),
+        "compact_mode": compact_mode_enabled(),
         "design_mode": design_mode_enabled(),
         "startup_log": startup_log_path(),
     }

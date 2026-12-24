@@ -26,6 +26,80 @@ class PortInUseError(RuntimeError):
     """A server already listens on the port and the caller forbade adopting it."""
 
 
+# server_type="remote": this manager spawns nothing and owns nothing. It attaches
+# GDB to a server someone else runs -- a simulator (Renode, QEMU), a GDB server on
+# another host, or an OpenOCD started by hand -- and never stops that server.
+REMOTE_SERVER_TYPE = "remote"
+_REMOTE_DEFAULT_PORT = 3333
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+
+
+def is_local_host(host: str | None) -> bool:
+    return (host or "localhost").strip().lower() in _LOCAL_HOSTS
+
+
+def parse_remote_endpoint(args: list[str] | None, default_port: int = _REMOTE_DEFAULT_PORT) -> tuple[str, int]:
+    """``(host, port)`` from remote server_args.
+
+    Accepted forms, first match wins: ``["host:port"]``, ``[":port"]``, ``["port"]``,
+    ``["--host", H, "--port", P]`` (either half alone is fine), and ``[]`` meaning
+    ``localhost:<default_port>``. Raises ValueError naming the accepted forms for
+    anything else, so a typo is not silently turned into the default port.
+    """
+    tokens = [str(token).strip() for token in (args or []) if str(token).strip()]
+    host = "localhost"
+    port: int | None = None
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token in ("--host", "-host") and index + 1 < len(tokens):
+            host = tokens[index + 1]
+            index += 2
+            continue
+        if token in ("--port", "-port", "-p") and index + 1 < len(tokens):
+            port = _parse_port(tokens[index + 1])
+            index += 2
+            continue
+        if token.isdigit():
+            port = _parse_port(token)
+        elif token.startswith("[") and "]:" in token:  # [::1]:3333
+            bracketed, _, raw_port = token.rpartition(":")
+            host, port = bracketed, _parse_port(raw_port)
+        elif token.count(":") == 1:
+            raw_host, _, raw_port = token.partition(":")
+            host, port = (raw_host or "localhost"), _parse_port(raw_port)
+        else:
+            raise ValueError(
+                f"Unrecognised remote endpoint {token!r}. server_type='remote' takes server_args "
+                "['host:port'], ['port'], or ['--host', H, '--port', P]; omit server_args for "
+                f"localhost:{default_port}."
+            )
+        index += 1
+    return host, port if port is not None else default_port
+
+
+def _parse_port(raw: str) -> int:
+    try:
+        port = int(raw)
+    except (TypeError, ValueError):
+        raise ValueError(f"Remote GDB port must be an integer, got {raw!r}.") from None
+    if not 0 < port < 65536:
+        raise ValueError(f"Remote GDB port must be 1-65535, got {port}.")
+    return port
+
+
+def _endpoint_accepts(host: str | None, port: int | None, timeout: float = 0.5) -> bool:
+    """True when ``host:port`` accepts a TCP connection."""
+    if not port:
+        return False
+    target = (host or "localhost").strip("[]")
+    try:
+        with socket.create_connection((target, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
 # OpenOCD's defaults. Used only as a shutdown target when this session's gdb port
 # is the default too; a custom gdb port must name its own control port.
 _DEFAULT_GDB_PORT = 3333
@@ -296,6 +370,9 @@ class GdbServerManager:
         self.process = None
         self.server_type = None
         self.port = None
+        # Where GDB connects. Always localhost for spawned/adopted servers; only
+        # server_type="remote" may name another host.
+        self.host = "localhost"
         self.server_args: list[str] = []
         self.log_buffer = []
         self._reader_thread = None
@@ -336,6 +413,10 @@ class GdbServerManager:
         if args is None:
             args = []
 
+        if server_type.lower() == REMOTE_SERVER_TYPE:
+            return self._start_remote(args)
+
+        self.host = "localhost"
         self.server_type = server_type.lower()
         if self.server_type == "openocd":
             cmd = ["openocd"] + args
@@ -484,6 +565,35 @@ class GdbServerManager:
 
         self.last_stopped_port = None
         return self.port
+
+    def _start_remote(self, args: list[str]) -> int:
+        """Attach to a GDB server someone else runs. Spawns nothing, locks no probe.
+
+        Unlike adoption this is requested explicitly, so there is no identity
+        check to fail and no configuration being discarded: the endpoint IS the
+        configuration. The one thing worth refusing is an endpoint that is not
+        listening, with a message that says this backend starts nothing.
+        """
+        host, port = parse_remote_endpoint(args)
+        if not _endpoint_accepts(host, port):
+            raise RuntimeError(
+                f"No GDB server is listening at {host}:{port}. server_type='remote' does not start "
+                "a server: launch the simulator or remote GDB server first (e.g. Renode "
+                "'machine StartGdbServer <port>'), or pass server_args=['host:port'] naming where it listens."
+            )
+        self.server_type = REMOTE_SERVER_TYPE
+        self.host = host
+        self.port = port
+        self.server_args = list(args)
+        self.process = None
+        self._reader_thread = None
+        self.adopted = False
+        self.last_stopped_port = None
+        self.log_buffer = [
+            f"server_type=remote: attached to {host}:{port}. This session spawned no GDB server, "
+            "so there are no server logs to capture; stop_debug_session leaves the server running."
+        ]
+        return port
 
     def _restore_adoption(self, previous: dict) -> None:
         if not previous.get("adopted"):
@@ -662,6 +772,9 @@ class GdbServerManager:
         belongs to the same process as the gdb port, then checks that the gdb
         port actually closed. The process is never signalled.
         """
+        if self.server_type == REMOTE_SERVER_TYPE and self.process is None:
+            self._stop_remote(stop_adopted)
+            return
         was_adopted = bool(self.adopted)
         port = self.port
         result: dict = {
@@ -728,6 +841,32 @@ class GdbServerManager:
         result["port_free"] = False if self.last_stopped_port and _port_accepts(self.last_stopped_port) else True
         self.last_stop_result = result
 
+    def _stop_remote(self, stop_adopted: bool) -> None:
+        """Forget a remote endpoint. Never shuts it down: this session did not start it.
+
+        ``stop_adopted`` is accepted for signature parity and reported, but has no
+        effect -- a simulator or a server on another host has no OpenOCD control port
+        this manager could legitimately use.
+        """
+        port, host = self.port, self.host
+        detail = None
+        if port:
+            detail = f"remote server at {host}:{port} left running (server_type=remote never owns the server)"
+            if stop_adopted:
+                detail += "; stop_adopted has no effect on a remote server -- stop it where it was started"
+        self.last_stop_result = {
+            "was_adopted": False,
+            "stop_adopted": bool(stop_adopted),
+            "shutdown_sent": False,
+            "shutdown_via": None,
+            "port": port,
+            "port_free": None,
+            "detail": detail or "no server",
+            "remote": True,
+        }
+        self._forget_server()
+        self.host = "localhost"
+
     def _forget_server(self) -> None:
         self.process = None
         self.port = None
@@ -780,6 +919,16 @@ class GdbServerManager:
             process_alive: bool | None = self.process.poll() is None
         else:
             process_alive = None
+
+        if self.server_type == REMOTE_SERVER_TYPE and self.process is None:
+            # No handle by design, so the endpoint answering is the only evidence.
+            listening = bool(self.port) and _endpoint_accepts(self.host, self.port)
+            return {
+                "alive": listening,
+                "process_alive": None,
+                "port_listening": listening if self.port else None,
+                "mismatch": None,
+            }
 
         if process_alive:
             return {

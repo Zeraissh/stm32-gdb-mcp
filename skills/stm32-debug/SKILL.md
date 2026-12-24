@@ -137,17 +137,17 @@ power/data state, voltage/current on ADC models, the mapped labels, and recent h
 
 **Wedged probe / 探针卡死**
 
-- Use `recover_session`. With a hub it escalates on its own: soft retries → toggle the
+- Use `session(action=recover)`. With a hub it escalates on its own: soft retries → toggle the
   port's data lines → power-cycle the port (`deep=true` adds a long power cycle). It only
   escalates for `probe_busy`, `probe_unavailable`, `target_unresponsive`,
   `connection_lost`, and `target_unreachable`. Read the returned `steps`: they say what was
   physically done to the board. Never hard-kill OpenOCD. A server this session adopted
-  stays up until `stop_debug_session(stop_adopted=true)` (or `close_session` with the same
+  stays up until `session(action=stop, stop_adopted=true)` (or `session(action=close)` with the same
   flag), which sends `shutdown` on that server's telnet/tcl port. /
-  使用 `recover_session`：有 Hub 时会自动逐级升级（软重试 → 切数据线 → 端口断电重启，`deep=true`
+  使用 `session(action=recover)`：有 Hub 时会自动逐级升级（软重试 → 切数据线 → 端口断电重启，`deep=true`
   再加一次长时间断电），只对上述错误码升级。返回的 `steps` 写明了对硬件实际做了什么。不要强杀 OpenOCD。
-  本会话领养的 server 会留下，直到 `stop_debug_session(stop_adopted=true)`（或带同样参数的
-  `close_session`）向它的 telnet/tcl 端口发送 `shutdown`。
+  本会话领养的 server 会留下，直到 `session(action=stop, stop_adopted=true)`（或带同样参数的
+  `session(action=close)`）向它的 telnet/tcl 端口发送 `shutdown`。
 
 **Cold boot / 冷启动**
 
@@ -202,7 +202,7 @@ power/data state, voltage/current on ADC models, the mapped labels, and recent h
 
 ## HardFault or crash / HardFault 或崩溃
 
-1. Break on `HardFault_Handler` (or the relevant handler), then `run_and_wait`; if the
+1. Break on `HardFault_Handler` (or the relevant handler), then `execution(action=run_and_wait)`; if the
    target is already faulted, halt it. /
    在 `HardFault_Handler` 或对应处理函数设置断点并运行；若目标已故障则直接暂停。
 2. Run `reconstruct_fault_context`. It decodes fault registers, selects MSP/PSP through
@@ -218,7 +218,7 @@ See / 参见：`scenarios/hardfault.json`。
 
 ## Hang or livelock / 卡死或活锁
 
-1. If running, call `halt_execution`, then `capture_state` and `read_call_stack`. /
+1. If running, call `execution(action=halt)`, then `capture_state` and `read_call_stack`. /
    若目标仍运行，先暂停，再采集状态和调用栈。
 2. For RTOS firmware, use `snapshot(scope=rtos)` and `read_freertos(what="tasks")`;
    inspect queues, mutexes, and heap for blockers. /
@@ -288,7 +288,7 @@ Use the built-in `serial` tool instead of writing one-off `pyserial` scripts:
    rx_mode="until", until="OK", expect="OK")`. See `scenarios/uart_at_check.json`.
 3. **Binary & RS-485 frames / 二进制定长与帧间隔协议**：pass `tx_hex`, `framing="8E1"|"8N1"`,
    `append="modbus_rtu"|"sum8"|"xor8"`, and `rx_mode="idle_gap"|"length"`. Combine with
-   GDB breakpoints (`continue_execution` → `serial.exchange` → `wait_for_stop` →
+   GDB breakpoints (`execution(action=continue)` → `serial(action=exchange)` → `wait_for_stop` →
    `decode_peripheral_register`) to verify both the wire and the MCU RX path. See
    `scenarios/binary_frame_check.json`.
 4. **Wireless passthrough monitoring / 蓝牙透传持续监测**：`serial(action=open, name="ble",
@@ -302,7 +302,7 @@ Use the built-in `serial` tool instead of writing one-off `pyserial` scripts:
 1. For FreeRTOS, run `read_freertos(what="heap")`; near-zero minimum-ever-free bytes
    prove that exhaustion occurred. /
    FreeRTOS 使用堆检查；历史最小剩余空间接近零可证明曾发生耗尽。
-2. Trend a free-byte counter with `run_for_duration(..., sample={...})`. A monotonic
+2. Trend a free-byte counter with `execution(action=run_for_duration, ..., sample={...})`. A monotonic
    decline under a repeatable workload is leak evidence. Use SWO/ring-buffer telemetry
    if running-target reads disturb timing. /
    在可重复负载下采样空闲字节；单调下降是泄漏证据。若调试器读取影响时序，改用 SWO 或环形缓冲。
@@ -339,8 +339,8 @@ scenario. Do not rely on visual inspection alone.
 
 ## Determinism and evidence / 可复现性与证据
 
-Every tool call is journaled. Review `get_session(view="timeline")` or
-`get_session(view="metrics")`, then use `export_debug_report` for a shareable,
+Every tool call is journaled. Review `session(action=get, view="timeline")` or
+`session(action=get, view="metrics")`, then use `export_debug_report` for a shareable,
 sanitized artifact.
 
 所有工具调用都会记入日志。通过 timeline/metrics 复核过程，再导出可共享且已脱敏的报告。

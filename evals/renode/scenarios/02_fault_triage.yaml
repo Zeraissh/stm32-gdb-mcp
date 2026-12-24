@@ -1,0 +1,56 @@
+name: fault_triage_divbyzero
+description: >-
+  Fault triage on stm32l151_faultdemo: break on HardFault_Handler, run until the
+  deliberate 100 / g_divisor (DIV_0_TRP) traps, then reconstruct_fault_context and
+  diagnose_fault must classify it as a UsageFault / DIVBYZERO escalated to HardFault
+  (HFSR.FORCED) and pin the faulting PC on process_config.
+simulator: renode
+firmware: stm32l151_faultdemo
+steps:
+  - name: profile (mcu + elf)
+    tool: debug_profile
+    args: {action: set, mcu: "${MCU}", elf_path: "${ELF}"}
+    expect: {ok: true}
+
+  - name: session start (remote)
+    tool: session
+    args: {action: start, server_type: remote, server_args: ["localhost:${GDB_PORT}"]}
+    expect: {ok: true}
+
+  - name: release the simulator clock
+    renode: start
+
+  - name: breakpoint on HardFault_Handler
+    tool: breakpoint
+    args: {action: set, location: HardFault_Handler}
+    expect: {ok: true}
+
+  - name: run until the fault
+    tool: execution
+    args: {action: run_and_wait, timeout_sec: 20}
+    timeout_sec: 40
+    expect:
+      ok: true
+      text_contains: [HardFault_Handler]
+
+  - name: reconstruct_fault_context
+    tool: reconstruct_fault_context
+    args: {}
+    expect:
+      ok: true
+      max_chars: 8000
+      text_contains: [DIVBYZERO, UsageFault, process_config]
+
+  - name: diagnose_fault
+    tool: call_read
+    args: {tool: diagnose_fault}
+    expect:
+      ok: true
+      max_chars: 3000
+      text_contains: [DIVBYZERO]
+
+  - name: session stop
+    tool: session
+    args: {action: stop}
+    expect: {ok: true}
+    always_run: true

@@ -145,10 +145,9 @@ _RULES: list[tuple] = [
     (("gdb is not running", "no gdb", "not connected"), {
         "code": "no_session",
         "retryable": False,
-        "suggested_next_actions": ["start_debug_session", "recover_session"],
-        "hint": "No active debug session — start_debug_session (it auto-retries a busy probe), "
-                "or recover_session to restart from the last config. If start_debug_session isn't "
-                "in your tool list, invoke it via call(tool='start_debug_session', args={...}).",
+        "suggested_next_actions": ["session(action=start)", "session(action=recover)"],
+        "hint": "No active debug session — session(action=start) (it auto-retries a busy probe), "
+                "or session(action=recover) to restart from the last config.",
     }),
     (("remote communication error", "remote connection closed", "connection reset"), {
         "code": "connection_lost",

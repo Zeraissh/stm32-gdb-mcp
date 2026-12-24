@@ -215,7 +215,7 @@ def set_hub_power(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         "Connects or disconnects one or more hub ports' USB2 data lines, leaving power untouched. This "
         "un-enumerates a probe without rebooting the board it is attached to. With exclusive=true on a "
         "single channel, every other port's data line is disconnected so exactly one probe stays visible "
-        "-- which keeps start_debug_session's single-probe auto-select valid on a multi-board rack."
+        "-- which keeps session(action=start)'s single-probe auto-select valid on a multi-board rack."
     ),
     inputSchema={
         "type": "object",
@@ -254,7 +254,7 @@ def set_hub_data(ctx: ToolContext, arguments: dict) -> list[TextContent]:
                 return [content_error(
                     f"isolation is INCOMPLETE: channel {result['channel']} is on, but "
                     f"{still_up} could not be disconnected, so more than one probe is still "
-                    "enumerated and start_debug_session may attach to the wrong board. "
+                    "enumerated and session(action=start) may attach to the wrong board. "
                     "Per-channel reasons are in raw_response.",
                     code="hub_isolation_incomplete",
                     raw_response=result,

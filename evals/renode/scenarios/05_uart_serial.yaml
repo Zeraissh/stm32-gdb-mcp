@@ -1,0 +1,91 @@
+name: uart_serial_exchange
+description: >-
+  End-to-end UART protocol exchange against Renode's STM32L151 USART1 bridged to
+  a host PTY: open the serial channel, run the firmware, exchange PING/PONG and
+  STATUS commands via serial(action=exchange), then halt and verify g_rx_count
+  in SRAM via GDB.
+simulator: renode
+firmware: stm32l151_evalkit
+uart_pty: true
+steps:
+  - name: profile (mcu + elf)
+    tool: debug_profile
+    args: {action: set, mcu: "${MCU}", elf_path: "${ELF}"}
+    expect: {ok: true}
+
+  - name: session start (remote)
+    tool: session
+    args: {action: start, server_type: remote, server_args: ["localhost:${GDB_PORT}"]}
+    expect: {ok: true}
+
+  - name: open UART PTY channel
+    tool: serial
+    args: {action: open, name: mcu, port: "${UART_PTY}", baudrate: 115200}
+    expect: {ok: true}
+
+  - name: release the simulator clock
+    renode: start
+
+  - name: run firmware
+    tool: execution
+    args: {action: continue}
+    expect: {ok: true}
+
+  - sleep: 0.3
+
+  - name: exchange PING -> PONG
+    tool: serial
+    args:
+      action: exchange
+      name: mcu
+      tx_text: PING
+      append: lf
+      rx_mode: until
+      until: PONG
+      timeout_ms: 3000
+      expect: PONG
+    expect:
+      ok: true
+      paths:
+        data.matched: true
+
+  - name: exchange STATUS -> OK tasks=3
+    tool: serial
+    args:
+      action: exchange
+      name: mcu
+      tx_text: STATUS
+      append: lf
+      rx_mode: until
+      until: "tasks=3"
+      timeout_ms: 3000
+      expect: "OK tasks=3"
+    expect:
+      ok: true
+      paths:
+        data.matched: true
+
+  - name: close serial channel
+    tool: serial
+    args: {action: close, all: true}
+    expect: {ok: true}
+    always_run: true
+
+  - name: halt core
+    tool: execution
+    args: {action: halt}
+    expect: {ok: true}
+
+  - name: verify g_rx_count > 0 in SRAM
+    tool: read_variable
+    args: {name: g_rx_count}
+    expect:
+      ok: true
+      paths:
+        data.value: {regex: "^[1-9]\\d*$"}
+
+  - name: session stop
+    tool: session
+    args: {action: stop}
+    expect: {ok: true}
+    always_run: true
