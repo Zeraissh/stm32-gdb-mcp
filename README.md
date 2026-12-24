@@ -113,10 +113,9 @@ The Claude Code plugin (`stm32-debug-kit`) runs everything locally on your machi
   It writes where a tool is told to (debug reports, saved debug configs), small lock/state files
   under the system temp folder (`stm32-gdb-mcp/`), and a **purely local, sanitized** JSONL
   flight recorder at `~/.stm32-gdb-mcp/flight.jsonl` (5 MiB rotation; disable anytime with
-  `STM32_GDB_MCP_FLIGHT_LOG=0`) plus optional offline notes at `~/.stm32-gdb-mcp/issues.jsonl`.
-- **Network**: nothing leaves your machine unless an agent calls `report_issue(mode="github")`,
-  which files a GitHub issue on `Zeraissh/stm32-gdb-mcp` through your own `gh` CLI login
-  (use `mode="local"` to keep notes strictly offline). There is no remote telemetry.
+  `STM32_GDB_MCP_FLIGHT_LOG=0`).
+- **Network**: nothing leaves your machine. There is no remote telemetry and no tool makes
+  outbound network calls.
 
 ## 30-second quickstart
 

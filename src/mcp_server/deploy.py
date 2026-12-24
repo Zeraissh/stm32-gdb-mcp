@@ -175,8 +175,7 @@ observe -> orient (symbolize) -> hypothesize -> act safely -> verify.
   variable trends -> `read_variable(name=..., samples=10, interval_ms=50)`.
   Verify a fix with `expressions(action=compare)`.
 - Peripheral registers (`read_peripheral_register`) auto-discover installed STM32 SVD files from MCU.
-- Memory writes are guarded; `write_guard(action=policy)` to allow. Log tool friction offline with
-  `call(tool="report_issue", args={{"mode": "local", ...}})`.
+- Memory writes are guarded; `write_guard(action=policy)` to allow.
 
 Lean tool families: `session`/`execution`/`breakpoint`/`logging`/`serial`/`expressions`/
 `debug_profile`/`read_registers`/`inspect_symbol`/`frame`/`write_guard`/`snapshot`/`hub`

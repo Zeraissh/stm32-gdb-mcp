@@ -65,8 +65,8 @@ def test_tool_annotations_distinguish_read_write_and_external_actions():
     assert tools["batch_read"].annotations.openWorldHint is False
     assert tools["flash_firmware"].annotations.readOnlyHint is False
     assert tools["flash_firmware"].annotations.destructiveHint is True
-    assert tools["report_issue"].annotations.readOnlyHint is False
-    assert tools["report_issue"].annotations.openWorldHint is True
+    assert "report_issue" not in tools
+    assert tools["build_firmware"].annotations.openWorldHint is True
     assert tools["detect_probe"].annotations.readOnlyHint is True
     assert tools["self_check"].annotations.readOnlyHint is False
     assert tools["self_check"].annotations.destructiveHint is False

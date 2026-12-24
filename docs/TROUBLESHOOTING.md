@@ -126,8 +126,4 @@ schema with `tool_help(name="<tool>")`.
   ```bash
   stm32-gdb-mcp-digest --days 7
   ```
-- **Offline issue notebook**: call `call(tool="report_issue", args={"title": ..., "description": ..., "mode": "local", "tags": ["..."]})`
-  to save a sanitized note to `~/.stm32-gdb-mcp/issues.jsonl` without touching the network.
-- **GitHub issue**: call `call(tool="report_issue", args={"title": ..., "description": ...})`
-  for an apparent MCP defect. It files a GitHub issue with the session journal; sanitize
-  proprietary paths, symbols, serials, and memory first.
+- **Filing a bug**: export a sanitized summary with `call(tool="export_debug_report", args={"path": "report.json"})` and open an issue on GitHub (remove any proprietary paths, symbols, serials, or memory dumps first).

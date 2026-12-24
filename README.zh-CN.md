@@ -76,8 +76,8 @@ Claude Code 插件（`stm32-debug-kit`）的所有内容都在本机运行：
 - **SessionStart hook**：`python hooks/session_start.py` 只向会话上下文输出一段简短说明，不读取也不发送任何数据。
 - **启动的进程**：`arm-none-eabi-gdb`（或上文指定的 GDB）、GDB Server（`openocd`、`JLinkGDBServerCL` 或 `st-util`），以及按需构建时的工具链（`cmake`、`make`、`UV4.exe`、`cbuild`、`pio`、`cargo`）。它们通过 USB 连接调试器，彼此之间通过 `localhost` 上的 TCP 通信。
 - **本地端口**：GDB Server 端口只在 `localhost`；可选的 USB Hub 守护进程和看板只监听 `127.0.0.1`（默认端口 8765）。只有在工具读取 UART 日志或收发串口帧时才会打开串口。
-- **文件**：读取你的固件工程（ELF、SVD、构建文件），并可从 Keil CMSIS Packs、STM32CubeIDE 或 `STM32_GDB_MCP_SVD_DIRS` 自动发现 STM32 SVD 文件。写入位置包括工具显式指定的输出（调试报告、保存的调试配置）、系统临时目录 `stm32-gdb-mcp/` 下的锁与状态文件，以及**纯本地、自动脱敏**的飞行记录仪 `~/.stm32-gdb-mcp/flight.jsonl`（5 MiB 自动轮转；随时可设 `STM32_GDB_MCP_FLIGHT_LOG=0` 关闭）和离线问题本 `~/.stm32-gdb-mcp/issues.jsonl`。
-- **网络**：除非 agent 调用 `report_issue(mode="github")`，否则不会有数据离开本机。`report_issue(mode="github")` 会用你本机 `gh` CLI 登录身份在 `Zeraissh/stm32-gdb-mcp` 创建 issue（传 `mode="local"` 则仅记入本地离线问题本）。没有任何远程遥测。
+- **文件**：读取你的固件工程（ELF、SVD、构建文件），并可从 Keil CMSIS Packs、STM32CubeIDE 或 `STM32_GDB_MCP_SVD_DIRS` 自动发现 STM32 SVD 文件。写入位置包括工具显式指定的输出（调试报告、保存的调试配置）、系统临时目录 `stm32-gdb-mcp/` 下的锁与状态文件，以及**纯本地、自动脱敏**的飞行记录仪 `~/.stm32-gdb-mcp/flight.jsonl`（5 MiB 自动轮转；随时可设 `STM32_GDB_MCP_FLIGHT_LOG=0` 关闭）。
+- **网络**：不会有任何数据离开本机，没有任何远程遥测或主动外联工具。
 
 ## 30 秒快速上手
 
