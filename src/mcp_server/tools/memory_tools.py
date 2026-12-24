@@ -174,20 +174,34 @@ def read_variable(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="read_memory",
-    description="Reads a block of raw memory from the target (requires a halted core). Returns "
-                "raw bytes in memory order, plus value_le -- the same bytes as one little-endian "
-                "value -- for a 1/2/4/8-byte read. Prefer read_peripheral_register for named SVD "
-                "registers or read_variable for C symbols; use value_le when reading a raw register address.",
+    description="Reads raw or typed memory from the target (requires a halted core). Pass length "
+                "for raw bytes (with little-endian value_le for 1/2/4/8 bytes), or width_bits "
+                "(8/16/32/64) + count for typed integer reads. Prefer read_peripheral_register for "
+                "named SVD registers or read_variable for C symbols.",
     inputSchema={
         "type": "object",
         "properties": {
-            "address": {"type": "string", "description": "Hex address to read from, e.g., '0x20000000'."},
-            "length": {"type": "integer", "description": "Number of bytes to read."}
+            "address": {"type": "string", "description": "Hex address or expression, e.g., '0x20000000'."},
+            "length": {"type": "integer", "description": "Number of raw bytes to read (required unless width_bits is set)."},
+            "width_bits": {"type": "integer", "enum": [8, 16, 32, 64], "description": "Typed element width in bits (delegates to typed read)."},
+            "count": {"type": "integer", "description": "Number of typed elements to read when width_bits is set (default 1)."},
         },
-        "required": ["address", "length"]
+        "required": ["address"]
     }
 ))
 def read_memory(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+    if arguments.get("width_bits") is not None:
+        return read_typed_memory(ctx, {
+            "address": arguments["address"],
+            "width_bits": arguments["width_bits"],
+            "count": arguments.get("count", 1),
+        })
+    if arguments.get("length") is None:
+        return [content_error(
+            "read_memory requires 'length' (raw byte count) or 'width_bits' (8/16/32/64).",
+            code="missing_argument",
+            suggested_next_actions=["tool_help(name=read_memory)"],
+        )]
     resp = ctx.gdb_client.read_memory(arguments["address"], arguments["length"])
     contents = decode_memory_bytes(resp)
     if contents is None:
@@ -250,20 +264,27 @@ def _little_endian_word(hex_bytes, length):
 
 @register(Tool(
     name="write_memory",
-    description="Writes a value to a specific target memory address (requires a halted core; "
-                "protected regions like option bytes/IWDG/WWDG are blocked by default). "
-                "Use call(tool='write_guard', args={'action':'policy', ...}) to allow or dry-run, "
-                "or call(tool='typed_memory', args={'action':'write', ...}) for explicit 8/16/32/64-bit width.",
+    description="Writes a value to a target memory address (requires a halted core; protected "
+                "regions like option bytes/IWDG/WWDG are blocked by default). Pass width_bits "
+                "(8/16/32/64) for explicit typed width or symbol expressions like '&var'. "
+                "Use call(tool='write_guard', args={'action':'policy', ...}) to allow or dry-run.",
     inputSchema={
         "type": "object",
         "properties": {
-            "address": {"type": "string", "description": "Hex address to write to, e.g., '0x20000000'."},
-            "value": {"type": "string", "description": "Value to write, e.g., '0xFF' or '1234'."}
+            "address": {"type": "string", "description": "Hex address or C expression (with width_bits), e.g., '0x20000000' or '&g_var'."},
+            "value": {"type": "string", "description": "Value to write, e.g., '0xFF' or '1234'."},
+            "width_bits": {"type": "integer", "enum": [8, 16, 32, 64], "description": "Explicit write width in bits (8/16/32/64)."},
         },
         "required": ["address", "value"]
     }
 ))
 def write_memory(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+    if arguments.get("width_bits") is not None:
+        return write_typed_memory(ctx, {
+            "address": arguments["address"],
+            "value": arguments["value"],
+            "width_bits": arguments["width_bits"],
+        })
     address = arguments["address"]
     value = arguments["value"]
     decision = ctx.memory_guard.evaluate(int(address, 0), width_bits=32)

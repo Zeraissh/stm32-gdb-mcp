@@ -27,7 +27,7 @@ def test_server_exposes_debug_closure_tools():
 
     # First-class tools that survive consolidation.
     assert "diagnose_fault" in tool_names
-    assert "decode_peripheral_register" in tool_names
+    assert "svd" in tool_names
     assert "inspect_project" in tool_names
     assert "detect_rtos" not in tool_names
     assert "read_freertos" in tool_names
@@ -37,7 +37,7 @@ def test_server_exposes_debug_closure_tools():
     assert "execution" in tool_names
     assert "logging" in tool_names
     assert "expressions" in tool_names
-    assert "debug_config" in tool_names
+    assert "debug_profile" in tool_names
     assert "debug_profile" in tool_names
     assert "read_registers" in tool_names
     assert "snapshot" in tool_names
@@ -336,7 +336,7 @@ def test_server_exposes_run_and_wait_tools():
     tool_names = {tool.name for tool in tools}
 
     assert "execution" in tool_names
-    assert "wait_for_stop" in tool_names
+    assert "execution" in tool_names
 
 
 def test_server_exposes_tier3_depth_tools():
@@ -344,7 +344,7 @@ def test_server_exposes_tier3_depth_tools():
     tool_names = {tool.name for tool in tools}
 
     for expected in (
-        "execution", "run_to_line", "disassemble", "verify_flash", "sample_pc",
+        "execution", "execution", "disassemble", "flash", "sample_pc",
         # depth ops now live behind action-dispatched families:
         "inspect_symbol",   # sizeof / lookup_type / address_of / resolve_address / list_*
         "coredump",         # capture / load
@@ -529,7 +529,7 @@ def test_server_exposes_configure_debug_freeze_tool():
     tools = asyncio.run(handle_list_tools())
     tool_names = {tool.name for tool in tools}
 
-    assert "configure_debug_freeze" in tool_names
+    assert "target_config" in tool_names
 
 
 def test_configure_debug_freeze_plans_and_applies_writes(monkeypatch):
@@ -837,7 +837,7 @@ def test_flash_firmware_bin_address_override_and_symbol_failure_keep_the_flash(m
     assert payload["data"]["reset_run"] is False
     assert payload["data"]["symbols_loaded"] is False
     assert "No such file" in payload["data"]["symbols_error"]
-    assert "load_symbols" in payload["suggested_next_actions"]
+    assert "flash(action=load_symbols)" in payload["suggested_next_actions"]
 
 
 def test_flash_firmware_refuses_a_bin_on_st_util(monkeypatch, tmp_path):
@@ -1169,7 +1169,7 @@ def test_build_firmware_cmake_success(monkeypatch):
     assert payload["ok"] is True
     assert payload["data"]["success"] is True
     assert captured["argv"] == ["cmake", "--build", "build/x", "--target", "app"]
-    assert "flash_firmware" in payload["suggested_next_actions"]
+    assert "flash(action=program)" in payload["suggested_next_actions"]
 
 
 def test_build_firmware_failure_is_reported(monkeypatch):
@@ -1243,7 +1243,7 @@ def test_start_openocd_without_server_args_gives_clear_error(monkeypatch):
     assert payload["ok"] is False
     assert payload["error"]["code"] == "invalid_target_config"
     assert started == []  # openocd was never launched with an empty config
-    assert "debug_config(action=load)" in payload["suggested_next_actions"]
+    assert "debug_profile(action=load)" in payload["suggested_next_actions"]
 
 
 def test_start_openocd_without_server_args_uses_profile_defaults(monkeypatch):
@@ -3603,15 +3603,15 @@ def test_flash_erase_refuses_a_range_overlapping_a_protected_region(monkeypatch)
 
 def test_flash_erase_needs_an_explicit_length_there_is_no_mass_erase():
     tools = {tool.name: tool for tool in asyncio.run(handle_list_tools())}
-    schema = tools["flash_erase"].inputSchema
+    erase = branch_for(tools["flash"].inputSchema, "action", "erase")
 
-    assert set(schema["required"]) == {"address", "length"}
+    assert set(erase["required"]) == {"action", "address", "length"}
 
 
 def test_flash_erase_is_annotated_destructive():
     tools = {tool.name: tool for tool in asyncio.run(handle_list_tools())}
 
-    annotations = tools["flash_erase"].annotations
+    annotations = tools["flash"].annotations
     assert annotations.destructiveHint is True
     assert annotations.readOnlyHint is False
 
@@ -3954,8 +3954,8 @@ def test_load_symbols_reports_mismatch_with_alert_and_actions(monkeypatch):
     assert "MIS-MATCHED" in payload["data"]["mismatched_sections"][0]
     assert "WARNING" in payload["data"]["message"]
     assert "MEANINGLESS" in payload["data"]["message"]
-    assert "flash_firmware" in payload["suggested_next_actions"]
-    assert "verify_flash" in payload["suggested_next_actions"]
+    assert "flash(action=program)" in payload["suggested_next_actions"]
+    assert "flash(action=verify)" in payload["suggested_next_actions"]
 
 
 def test_load_symbols_reports_null_when_compare_cannot_run(monkeypatch):

@@ -112,7 +112,7 @@ power/data state, voltage/current on ADC models, the mapped labels, and recent h
 
 - One board: `debug_profile(action=set, hub={"channel": N})`. A rack: one YAML with
   `hub.map: {N: {label: <session name>}}`, loaded into **every** session with
-  `debug_config(action=load, path=..., session="<name>")`. A label matches the debug
+  `debug_profile(action=load, path=..., session="<name>")`. A label matches the debug
   session name exactly. Each session keeps its own profile; a restart restores the last
   YAML loaded into that same session name. /
   单板用 `hub.channel`；机架用 `hub.map`，label 必须与会话名完全一致，且要给**每个**会话分别加载。
@@ -120,10 +120,10 @@ power/data state, voltage/current on ADC models, the mapped labels, and recent h
 - `power`, `data`, `cycle`, and `measure` results carry `channel_source` (`argument`,
   `profile`, `map_label`, `map_serial`). Check it instead of assuming the right port was
   chosen. / 这几个操作的结果都带 `channel_source`，以它为准，不要想当然。
-- A successful `debug_config(action=load)` is remembered per session and reapplied when
+- A successful `debug_profile(action=load)` is remembered per session and reapplied when
   that session's profile is empty, including after the MCP process restarts. Edits made
   only with `debug_profile(action=set)` are not remembered. Nested `set` still replaces
-  a block unless `merge=true`. / 成功的 `debug_config(action=load)` 会按会话记住，profile
+  a block unless `merge=true`. / 成功的 `debug_profile(action=load)` 会按会话记住，profile
   为空时（含 MCP 进程重启后）自动重新加载。只通过 `debug_profile(action=set)` 做的修改不会被记住。
   嵌套 `set` 仍是整块替换，除非 `merge=true`。
 - `hub(action=discover, apply=true)` maps probes to channels by toggling data lines. It is
@@ -208,7 +208,7 @@ power/data state, voltage/current on ADC models, the mapped labels, and recent h
    it to `file:line`. /
    运行 `reconstruct_fault_context`：解码故障寄存器，通过 EXC_RETURN 选择 MSP/PSP，
    重建异常栈帧并把真实故障 PC 解析到源码行。
-3. Inspect `frame(action=source)`, `frame(action=variables)`, and `read_call_stack` around
+3. Inspect `frame(action=source)`, `frame(action=variables)`, and `frame(action=backtrace)` around
    that PC. Explain the root cause from evidence, not only the handler location. /
    围绕该 PC 检查源码、局部变量和调用栈；根因必须来自证据，不能只报告处理函数位置。
 
@@ -216,7 +216,7 @@ See / 参见：`scenarios/hardfault.json`。
 
 ## Hang or livelock / 卡死或活锁
 
-1. If running, call `execution(action=halt)`, then `capture_state` and `read_call_stack`. /
+1. If running, call `execution(action=halt)`, then `capture_state` and `frame(action=backtrace)`. /
    若目标仍运行，先暂停，再采集状态和调用栈。
 2. For RTOS firmware, use `snapshot(scope=rtos)` and `read_freertos(what="tasks")`;
    inspect queues, mutexes, and heap for blockers. /
@@ -224,9 +224,9 @@ See / 参见：`scenarios/hardfault.json`。
 3. Use `sample_pc` for a non-intrusive, symbolized PC hot-spot histogram. A high
    `unsampleable` count usually means the target is halted or asleep. /
    使用 `sample_pc` 获取非侵入式符号化热点；`unsampleable` 很高通常表示目标暂停或休眠。
-4. For SWO text, run `setup_swo(hclk_hz=<actual HCLK>)`, then
+4. For SWO text, run `target_config(action=setup_swo, hclk_hz=<actual HCLK>)`, then
    `logging(action=start, channel="swo", file="swo_itm.log")`. /
-   SWO 文本先按实际 HCLK 配置 `setup_swo`，再启动 SWO 日志。
+   SWO 文本先按实际 HCLK 配置 `target_config(action=setup_swo)`，再启动 SWO 日志。
 
 ## Stack overflow / 栈溢出
 
@@ -246,7 +246,7 @@ a stacking fault. Do not single-step blindly.
    break inside the function or step past the prologue. /
    复现后按 map 中的栈大小运行 `analyze_stack`。函数入口断点可能停在栈帧分配前，
    应在函数内部断下或越过 prologue。
-4. Confirm with `reconstruct_fault_context` (`STKERR`/`MSTKERR`), `read_call_stack`,
+4. Confirm with `reconstruct_fault_context` (`STKERR`/`MSTKERR`), `frame(action=backtrace)`,
    and FreeRTOS stack high-water marks. /
    用故障标志、调用栈和 FreeRTOS 栈余量交叉确认。
 5. Move large buffers to static storage or increase the proven stack budget, rebuild,
@@ -286,8 +286,8 @@ Use the built-in `serial` tool instead of writing one-off `pyserial` scripts:
    rx_mode="until", until="OK", expect="OK")`. See `scenarios/uart_at_check.json`.
 3. **Binary & RS-485 frames / 二进制定长与帧间隔协议**：pass `tx_hex`, `framing="8E1"|"8N1"`,
    `append="modbus_rtu"|"sum8"|"xor8"`, and `rx_mode="idle_gap"|"length"`. Combine with
-   GDB breakpoints (`execution(action=continue)` → `serial(action=exchange)` → `wait_for_stop` →
-   `decode_peripheral_register`) to verify both the wire and the MCU RX path. See
+   GDB breakpoints (`execution(action=continue)` → `serial(action=exchange)` → `execution(action=wait_for_stop)` →
+   `svd(action=decode)`) to verify both the wire and the MCU RX path. See
    `scenarios/binary_frame_check.json`.
 4. **Wireless passthrough monitoring / 蓝牙透传持续监测**：`serial(action=open, name="ble",
    idle_gap_ms=20, dtr=false)` captures timestamped TX/RX binary+text frames without
@@ -313,7 +313,7 @@ See / 参见：`scenarios/heap_check.json`。
 
 Break on `assert_failed`, `__aeabi_assert`, `vAssertCalled`, or the project's
 `configASSERT` target. Run to it, inspect `frame(action=variables)` for file/line/expression,
-then use `read_call_stack` to find the caller.
+then use `frame(action=backtrace)` to find the caller.
 
 在项目实际使用的断言处理函数上设置断点，命中后读取 file/line/expression 参数，再通过调用栈定位调用者。
 

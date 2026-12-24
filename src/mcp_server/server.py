@@ -56,9 +56,6 @@ from .tool_response import call_tool_result, content_error, content_success
 from .tool_response import fit_content as _fit_content
 from .tool_response import with_warnings as _with_warnings
 from .tool_surface import (
-    MERGED as _MERGED,
-)
-from .tool_surface import (
     RENAMED_TOOLS as _RENAMED_TOOLS,
 )
 from .tool_surface import (
@@ -66,6 +63,9 @@ from .tool_surface import (
 )
 from .tool_surface import (
     client_visible as _client_visible,
+)
+from .tool_surface import (
+    family_spec as _family_spec,
 )
 from .tool_surface import (
     read_only_actions as _read_only_actions,
@@ -560,9 +560,10 @@ def _dispatch_tool(name: str, arguments: dict | None) -> list[TextContent]:
         arguments = {k: v for k, v in arguments.items() if k != "session"}  # handlers don't see the selector
 
     try:
-        # Action-dispatched families: translate to the underlying tool and reuse its handler.
-        if name in _MERGED:
-            disc, mapping, _, _ = _MERGED[name]
+        # Action-dispatched families (including retired aliases): translate to the underlying tool.
+        _fam = _family_spec(name)
+        if _fam is not None:
+            disc, mapping = _fam
             choice = arguments.get(disc)
             if choice not in mapping:
                 return [content_error(
@@ -654,9 +655,10 @@ def _read_only_refusal_detail(inner: object, inner_args: object, *, missing_msg:
         # read-only tool" would be false and would hide the form that works -- and in
         # compact mode, where the tool is hidden, call_read/batch_read is the route to it.
         return arg_hint
-    if readable and isinstance(inner, str) and inner in _MERGED:
+    fam = _family_spec(inner) if isinstance(inner, str) else None
+    if readable and fam is not None:
         return (f"'{inner}' is read-only only for "
-                f"{_MERGED[inner][0]}={'|'.join(readable)}; this call is not.")
+                f"{fam[0]}={'|'.join(readable)}; this call is not.")
     return f"'{inner}' is not a read-only tool."
 
 

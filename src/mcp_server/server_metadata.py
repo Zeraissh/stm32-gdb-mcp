@@ -31,14 +31,14 @@ Workflow:
 1. call_read(tool="suggest_server_args", args={mcu, probe}) for OpenOCD -f args. Do not search the disk for .cfg files.
 2. session(action=start), then self_check before trusting any later read. With no arguments
    and no profile it discovers the project (.ioc/.uvprojx, a debug YAML) and a unique probe.
-3. debug_config(action=load, path=...) or debug_profile(action=set, mcu, elf_path, svd_path, build).
+3. debug_profile(action=load, path=...) or debug_profile(action=set, mcu, elf_path, svd_path, build).
    A successful load is remembered per session and reapplied after this process restarts.
    Unsaved set() edits are not. Nested blocks replace unless merge=true; replace is how a
    stale hub.map entry is removed.
 4. Prefer build_firmware(kind="auto", remember=true), flash_and_run(build=true), debug_until, and capture_state.
    Crashes: reconstruct_fault_context. Verify with expressions(action=compare) or expressions(action=assert).
 5. Hangs: execution(action=halt), capture_state, snapshot(scope=rtos), sample_pc(enable=false).
-   SWO text: setup_swo(hclk_hz=...), then logging(action=start, channel="swo").
+   SWO text: target_config(action=setup_swo, hclk_hz=...), then logging(action=start, channel="swo").
 
 Rules:
 - Reads require a HALTED core. target_unresponsive means call execution(action=halt) first.

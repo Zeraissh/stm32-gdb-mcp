@@ -197,7 +197,7 @@ def test_the_unmapped_error_suggests_a_per_session_load_not_a_pinned_channel(hub
     payload = _call("hub", {"action": "power", "state": "off"})
 
     assert payload["error"]["code"] == "hub_unavailable"
-    assert 'debug_config(action=load, path=..., session="default")' in \
+    assert 'debug_profile(action=load, path=..., session="default")' in \
         payload["suggested_next_actions"]
     assert "debug_profile(action=set, hub=...)" not in payload["suggested_next_actions"]
 

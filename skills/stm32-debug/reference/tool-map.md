@@ -9,7 +9,7 @@ schema with `tool_help`.
 
 ## Session and link / 会话与连接
 
-- `session(action=start|stop|recover|get|list|close)`: session lifecycle & multi-board management; pass `session="name"` for multiple boards / 会话启停、恢复与查询；多板卡时向任意工具传 `session="name"`
+- `session(action=start|stop|recover|get|list|close|clear_journal)`: session lifecycle & multi-board management; pass `session="name"` for multiple boards / 会话启停、恢复与查询；多板卡时向任意工具传 `session="name"`
 - `self_check`: run immediately after connecting / 连接后立即运行
 - `session_diagnostics(what=health|events|server_logs)`
 - `timeouts(action=get|set)`
@@ -17,26 +17,24 @@ schema with `tool_help`.
 ## Build, bring-up, and flash / 构建、启动与烧录
 
 - `build_firmware`: auto-detects host/project build systems (`kind=auto`, `remember=true`, `configure=true`) with structured compiler diagnostics, or runs Keil UV4, CMake (build_dir/preset), make, CMSIS-Toolbox (`cbuild`), PlatformIO, Cargo, or custom commands / 支持按环境自动探测（多候选时提示选择并可记住配置）、返回结构化编译报错，支持 Keil、CMake、make、cbuild、PlatformIO、Cargo 和自定义命令
-- `flash_and_run(build=true)` / `flash_firmware`, `verify_flash`, `reset_target`: one-call build + flash + run-to-main / 支持 `build=true` 一键编译并烧录运行
-- `inspect_project`, `debug_profile(action=get|set)`
-- `debug_config(action=load|save|validate)`
+- `flash_and_run(build=true)` / `flash(action=program|erase|verify|load_symbols)`, `reset_target`: one-call build + flash + run-to-main / 支持 `build=true` 一键编译并烧录运行
+- `inspect_project`, `debug_profile(action=get|set|load|save|validate)`
 - `detect_probe`: physical USB probe inventory with serials; never guesses among multiple probes / 读取带序列号的物理 USB 探针；多探针时不猜测
 - `suggest_server_args`: validated backend arguments / 生成已验证的 GDB Server 参数
 
 ## Execution control / 执行控制
 
-- `execution(action=continue|halt|run_and_wait|run_for_duration|step)`: unified run/halt/step/timed-capture control (`step` takes `kind=over|into|out|instruction`) / 统一执行控制（继续、暂停、等待停止、定时运行采样、单步）
-- `wait_for_stop`, `run_to_line`
+- `execution(action=continue|halt|run_and_wait|run_for_duration|step|run_to_line|wait_for_stop)`: unified run/halt/step/timed-capture control (`step` takes `kind=over|into|out|instruction`) / 统一执行控制（继续、暂停、等待停止、定时运行采样、单步）
 - `breakpoint(action=set|delete|list|watch)`: supports `breakpoints=[...]` for batch traps and
   `delete(all=true|breakpoint_ids=[...])` for bulk cleanup / 支持批量下发断点与一键清空断点
 
 ## State inspection (halted core) / 状态检查（内核需暂停）
 
-- `capture_state`, `read_call_stack`, `read_variable`
+- `capture_state`, `read_variable`
 - `read_registers(what=core|fault|cycle)`
-- `frame(action=select|source|variables)`
-- `read_memory`, guarded `write_memory`, `typed_memory(action=read|write)`
-- `load_svd`, `read_peripheral_register`, `decode_peripheral_register`: pass `registers=[...]`
+- `frame(action=backtrace|select|source|variables)`
+- `read_memory`, guarded `write_memory` (pass `width_bits=8|16|32|64` for typed access)
+- `read_peripheral_register`, `svd(action=load|decode)`: pass `registers=[...]`
   (including `'RCC.CR'`) or `peripheral` alone to dump safe-to-read registers in one call /
   支持传 `registers=[...]`（含 `'RCC.CR'`）或仅传 `peripheral` 整组读取（自动跳过有读副作用寄存器）
 - `disassemble`, `inspect_symbol(what=size|type|address|resolve|functions|variables)`
@@ -63,16 +61,16 @@ schema with `tool_help`.
   `append=crlf|modbus_rtu|sum8|xor8`, `rx_mode=idle_gap|length|until`); `ports` and
   non-clearing `read` are reachable through `call_read` / `batch_read` /
   交互式串口、RS-485 与蓝牙透传帧收发/多口监测；`ports` 与不清空缓存的 `read` 可经 `call_read`/`batch_read` 免审批调用
-- `setup_swo(hclk_hz, swo_hz)` configures TPIU+ITM from the debugger; then
+- `target_config(action=setup_swo, hclk_hz=..., swo_hz=...)` configures TPIU+ITM from the debugger; then
   `logging(action=start, channel="swo", file=<output>)` tails OpenOCD's ITM decode.
   The SWO pin must be wired. /
-  `setup_swo` 由调试器配置 TPIU+ITM，随后用 `logging` 读取 OpenOCD 解码输出；板卡必须连接 SWO 引脚。
+  `target_config(action=setup_swo)` 由调试器配置 TPIU+ITM，随后用 `logging` 读取 OpenOCD 解码输出；板卡必须连接 SWO 引脚。
 
 ## Timing and profiling / 时序与性能分析
 
 - `read_registers(what=cycle)`: DWT cycle counter / DWT 周期计数器
 - `sample_pc`: non-intrusive symbolized PC histogram over SWD / 基于 SWD 的非侵入式符号化 PC 直方图
-- `configure_debug_freeze`
+- `target_config(action=freeze|set_speed)`
 
 ## Hypothesis and verification / 假设与验证
 
@@ -104,7 +102,7 @@ must be preserved or capture rate guaranteed.
   断电冷启动，检查 `browned_out`
 - `flash_and_run(file_path=..., hub_channel=N)`: flash one board on a rack without isolating
   the others / 在机架上烧录单块板，无需隔离其他板
-- `debug_profile(action=set, hub={...})`, `debug_config(action=load, session=...)`: per-session
+- `debug_profile(action=set, hub={...})`, `debug_profile(action=load, session=...)`: per-session
   `hub.channel` / `hub.map` / 按会话配置通道或映射
 - Shell: `python -m mcp_server.hub_daemon status|stop` for the shared hub daemon /
   命令行查看或停止共享守护进程
@@ -120,6 +118,6 @@ must be preserved or capture rate guaranteed.
 
 - `run_scenario`, `batch(steps=..., parallel=true|false)`, `batch_read(steps=...)` (prompt-free
   read-only batching / 免审批弹窗的只读批量调用)
-- `session(action=get, view=journal|timeline|metrics)`, `clear_session_journal`
+- `session(action=get, view=journal|timeline|metrics)`, `session(action=clear_journal)`
 - `export_debug_report`, `get_result`
 - `tool_help(name=...|query=...)`, `mcp_info`, `call(tool=..., args=...)`, `call_read(tool=..., args=...)`

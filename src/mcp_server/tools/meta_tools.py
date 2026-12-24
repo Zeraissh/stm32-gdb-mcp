@@ -75,8 +75,14 @@ def tool_help(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     query = (arguments.get("query") or "").strip().lower()
     note = None
     if requested_name:
+        from ..tool_surface import _LEGACY_TOOL_REPLACEMENTS
+
         family = _CANONICAL_ACTION_MAP.get(requested_name)
-        if requested_name not in catalog and family and family[0] in catalog:
+        replaced = _LEGACY_TOOL_REPLACEMENTS.get(requested_name)
+        if requested_name not in catalog and replaced and replaced in catalog:
+            note = f"'{requested_name}' was merged into '{replaced}'; showing the {replaced} schema."
+            requested_name = replaced
+        elif requested_name not in catalog and family and family[0] in catalog:
             # A legacy single merged into a family: describe the family it lives in.
             note = (f"'{requested_name}' is {family[0]}({family[1]}={family[2]}); "
                     f"showing the {family[0]} schema.")

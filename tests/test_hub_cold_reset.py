@@ -301,7 +301,7 @@ def test_cold_reset_without_a_hub_block_names_the_per_session_load(hub_session):
     assert payload["error"]["code"] == "cold_reset_unavailable"
     assert "has no hub block" in payload["error"]["message"]
     assert "per-session" in payload["error"]["message"]
-    assert payload["suggested_next_actions"][0].startswith("debug_config(action=load")
+    assert payload["suggested_next_actions"][0].startswith("debug_profile(action=load")
 
 
 def test_cold_reset_with_a_hub_block_that_resolves_to_nothing_says_so_instead(hub_session):

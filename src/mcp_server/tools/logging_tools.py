@@ -23,7 +23,7 @@ def _log_reader(ctx: ToolContext, channel: str):
 @register(Tool(
     name="start_logging",
     description="Starts background log capture on a channel: 'rtt' (SEGGER RTT, default cmd "
-                "JLinkRTTClient), 'swo' (ITM printf — run setup_swo then pass file=<output>; "
+                "JLinkRTTClient), 'swo' (ITM printf — run target_config(action=setup_swo) then pass file=<output>; "
                 "or command=<external decoder>), or 'uart' (serial, port required). "
                 "One tool for all three channels.",
     inputSchema={

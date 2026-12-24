@@ -63,8 +63,8 @@ def test_tool_annotations_distinguish_read_write_and_external_actions():
     assert tools["batch_read"].annotations.readOnlyHint is True
     assert tools["batch_read"].annotations.destructiveHint is False
     assert tools["batch_read"].annotations.openWorldHint is False
-    assert tools["flash_firmware"].annotations.readOnlyHint is False
-    assert tools["flash_firmware"].annotations.destructiveHint is True
+    assert tools["flash"].annotations.readOnlyHint is False
+    assert tools["flash"].annotations.destructiveHint is True
     assert "report_issue" not in tools
     assert tools["build_firmware"].annotations.openWorldHint is True
     assert tools["detect_probe"].annotations.readOnlyHint is True
@@ -163,7 +163,7 @@ def test_annotations_are_unchanged_by_the_action_aware_gate():
     # with one read-only action must not start claiming to be read-only.
     tools = _tools()
 
-    for name in ("debug_profile", "debug_config", "hub", "breakpoint", "typed_memory", "session", "execution"):
+    for name in ("debug_profile", "flash", "svd", "target_config", "hub", "breakpoint", "session", "execution"):
         assert tools[name].annotations.readOnlyHint is False, name
     for name in ("frame", "snapshot", "inspect_symbol", "read_registers", "read_freertos"):
         assert tools[name].annotations.readOnlyHint is True, name
