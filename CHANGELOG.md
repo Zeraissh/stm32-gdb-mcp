@@ -27,6 +27,8 @@
   **精简 Schema 体积**：合并无额外约束的 family `oneOf` 分支、移除冗余 `title` 与 `"Optional "` 前缀，在保持校验严格度不变的前提下将 compact 工具面从 ~44.2k 字符压缩至 ~41.0k 字符。
 - **Renode end-to-end eval harness & `server_type="remote"`**: added `server_type="remote"` to attach to an existing GDB server (Renode, QEMU, hand-started OpenOCD) without spawning or shutting it down, plus `evals/renode/` (7 scenarios: bring-up, HardFault/DIVBYZERO triage, breakpoint + RAM patch + verify, agent-UX guardrails, UART PTY serial exchange, FreeRTOS inspection + UNDEFINSTR fault + stack analysis, and 2-node `batch(parallel=true)` debugging) and a manual/weekly GitHub Actions workflow. /
   **Renode 端到端评测与 `server_type="remote"`**：新增 `server_type="remote"` 附着到外部 GDB Server（Renode/QEMU/手动 OpenOCD，不拉起也不关闭），并新增 `evals/renode/`（7 个端到端场景：建连、HardFault/DIVBYZERO 归因、断点改内存验证修复、Agent UX 守卫、UART PTY 串口交互、FreeRTOS 检查 + UNDEFINSTR 故障与栈分析、双节点 `batch(parallel=true)` 并发调试）及 GitHub Actions 工作流。
+- **Tool surface slimming**: removed the non-debugging `report_issue` tool (`issue_reporter.py`) so no tool makes outbound network calls and the full catalog, instructions, and prompts stay focused on STM32 debugging; also fixed stale `session(action='connect')` and hidden-tool references in built-in MCP prompts. /
+  **工具面瘦身**：移除与调试无关的 `report_issue` 工具与 `issue_reporter.py`（实现零外联工具面，并同步精简常驻指令与文档），同时修复内置 MCP Prompt 中过期的 `session(action='connect')` 与隐藏工具写法。
 
 ## [0.17.1] - 2026-12-18
 

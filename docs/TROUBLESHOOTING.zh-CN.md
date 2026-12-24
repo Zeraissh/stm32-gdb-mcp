@@ -87,5 +87,4 @@ compact 模式默认开启（未设置 `STM32_GDB_MCP_COMPACT` 或设为 `1`）�
   ```bash
   stm32-gdb-mcp-digest --days 7
   ```
-- **离线问题本**：调用 `call(tool="report_issue", args={"title": ..., "description": ..., "mode": "local", "tags": ["..."]})` 可把脱敏问题笔记仅保存到本机 `~/.stm32-gdb-mcp/issues.jsonl`，完全不联网。
-- **GitHub Issue**：遇到疑似 MCP 缺陷时调用 `call(tool="report_issue", args={"title": ..., "description": ...})`。它会附带会话日志创建 GitHub issue；提交前请脱敏专有路径、符号、序列号和内存内容。
+- **反馈缺陷**：可通过 `call(tool="export_debug_report", args={"path": "report.json"})` 导出调试报告，脱敏专有路径、符号、序列号与内存内容后再在 GitHub 提交 issue。

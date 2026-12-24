@@ -429,7 +429,7 @@ HARDWARE_WRITE_TOOLS = {
 }
 
 GENERIC_DISPATCH_TOOLS = {"call", "batch", "run_scenario"}
-OPEN_WORLD_TOOLS = {"report_issue", "build_firmware"}
+OPEN_WORLD_TOOLS = {"build_firmware"}
 
 # call_read / batch_read forward only to read-only targets, so they can be annotated
 # read-only and skip the permission prompt that call/batch's destructive+open-world

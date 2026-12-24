@@ -47,11 +47,9 @@ Drive `stm32-gdb-mcp` as a senior embedded-debug loop:
   and can coexist with SWD.
   / **ST-Link SWD 是独占连接。** 会话活跃时不要启动第二个 OpenOCD/GDB；使用
   `reset_target` 复位。ST-Link 虚拟串口是独立端点，可与 SWD 共存。
-- Follow `suggested_next_actions`. Reach hidden tools with `call` / `call_read`, inspect schemas with
-  `tool_help`, and log friction offline with `call(tool="report_issue", args={"mode": "local", ...})`
-  (or `mode="github"` for an apparent MCP defect).
-  / 遵循 `suggested_next_actions`；用 `call` / `call_read` 调用隐藏工具、用 `tool_help` 查询 schema，
-  使用 `report_issue(mode="local")` 离线记入问题本（疑似 MCP 缺陷可用 `mode="github"`）。
+- Follow `suggested_next_actions` (and `next_calls`). Reach hidden tools with `call` / `call_read`,
+  and inspect schemas with `tool_help`.
+  / 遵循 `suggested_next_actions`（及 `next_calls`）；用 `call` / `call_read` 调用隐藏工具、用 `tool_help` 查询 schema。
 - Use `read_variable(name=..., samples=10, interval_ms=50)` to trend ADC/PID/counter jitter in one call;
   `reconstruct_fault_context` also decodes STM32 RCC reset flags (IWDG/WWDG/BOR/POR/SW/PIN) and NVIC/SysTick.
   / 排查 ADC/PID/计数抖动可直接用 `read_variable(samples=..., interval_ms=...)` 一次采样出趋势；

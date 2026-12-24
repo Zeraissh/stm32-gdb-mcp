@@ -121,5 +121,5 @@ must be preserved or capture rate guaranteed.
 - `run_scenario`, `batch(steps=..., parallel=true|false)`, `batch_read(steps=...)` (prompt-free
   read-only batching / 免审批弹窗的只读批量调用)
 - `session(action=get, view=journal|timeline|metrics)`, `clear_session_journal`
-- `export_debug_report`, `report_issue`
+- `export_debug_report`, `get_result`
 - `tool_help(name=...|query=...)`, `mcp_info`, `call(tool=..., args=...)`, `call_read(tool=..., args=...)`

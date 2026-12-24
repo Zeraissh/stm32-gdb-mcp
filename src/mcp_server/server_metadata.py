@@ -60,7 +60,7 @@ next_calls?, warnings?, truncated?}. Empty fields are omitted. An oversized resu
 pass truncated.result_id to get_result(result_id=...) (path/offset/limit page it). Failures include raw GDB/MI records; successes include them only
 when STM32_GDB_MCP_VERBOSE=1. Arguments a tool does not use are reported in warnings, and a
 likely typo is refused with the intended name. Calls are journaled (session(action=get)).
-Replay with run_scenario(path=...). An MCP bug, not a target bug: report_issue(mode=local).
+Replay with run_scenario(path=...).
 """
 
 # name(args) not preceded by an identifier/quote/dot character.

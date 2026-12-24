@@ -75,8 +75,8 @@ PROMPTS: list[Prompt] = [
     ),
     Prompt(
         name="review-friction",
-        title="Review Local Debug Friction & Issues",
-        description="Analyze recent local flight-recorder friction tags and offline issue notes to identify recurring tool or workflow problems.",
+        title="Review Local Debug Friction",
+        description="Analyze recent local flight-recorder friction tags to identify recurring tool or workflow problems.",
         arguments=[
             PromptArgument(
                 name="days",
@@ -133,7 +133,8 @@ def get_prompt(name: str, arguments: dict[str, str] | None = None) -> GetPromptR
             f"2. Call `reconstruct_fault_context`{mcu_clause} to decode CFSR/HFSR/BFAR/MMFAR, "
             "unwind the stacked exception frame, check NVIC active/pending IRQs, SysTick status, "
             "and STM32 RCC reset flags.\n"
-            "3. Call `read_call_stack` and `call_read(tool='list_source', args={'address': <faulting_pc>})` "
+            "3. Call `call_read(tool='read_call_stack', args={})` and "
+            "`call_read(tool='frame', args={'action': 'source', 'address': <faulting_pc>})` "
             "to inspect the faulting instruction and surrounding C source.\n"
             "4. If FreeRTOS is present, call `read_freertos(what='tasks')` to check for stack overflows.\n"
             "5. Summarize the root cause with exact file:line, register evidence, and a concrete fix."
@@ -148,12 +149,11 @@ def get_prompt(name: str, arguments: dict[str, str] | None = None) -> GetPromptR
         root_clause = f" for project_root={project_root!r}" if project_root else ""
         text = (
             f"Bring up the STM32 target{root_clause}:\n"
-            "1. Call `self_check` to verify GDB, gdbserver, and build tools.\n"
-            f"2. Call `inspect_project`{root_clause} to discover ELF, build systems, and SVD files.\n"
-            "3. Call `detect_probe` and connect via `session(action='connect')`.\n"
-            "4. Call `build_firmware(kind='auto', remember=true)` if firmware needs building, "
+            "1. Call `inspect_project`" + root_clause + " to discover ELF, build systems, and SVD files.\n"
+            "2. Call `detect_probe` and connect via `session(action='start')`, then `self_check`.\n"
+            "3. Call `build_firmware(kind='auto', remember=true)` if firmware needs building, "
             "then `flash_and_run` to program and verify the target reaches main or runs cleanly.\n"
-            "5. Report probe status, build result, flash status, and initial target state."
+            "4. Report probe status, build result, flash status, and initial target state."
         )
         return GetPromptResult(
             description="End-to-end STM32 board bring-up workflow",
@@ -165,8 +165,8 @@ def get_prompt(name: str, arguments: dict[str, str] | None = None) -> GetPromptR
         text = (
             f"Review local stm32-gdb-mcp friction from the last {days} days:\n"
             "1. Read resource `stm32://flight/digest` (or run `stm32-gdb-mcp-digest --days "
-            f"{days}`) to inspect top errors, friction tags (retry loops, schema errors, "
-            "connection lost, slow calls), and locally saved issue notes.\n"
+            f"{days}`) to inspect top errors and friction tags (retry loops, schema errors, "
+            "connection lost, slow calls).\n"
             "2. Group recurring issues by root cause (probe/environment vs MCP tool UX vs firmware).\n"
             "3. Propose the top 3 highest-leverage improvements."
         )

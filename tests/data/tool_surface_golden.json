@@ -1174,60 +1174,6 @@
    "annotations": {
     "destructiveHint": false,
     "idempotentHint": false,
-    "openWorldHint": true,
-    "readOnlyHint": false
-   },
-   "description": "Records an MCP problem from THIS session \u2014 auto-bundling the session journal, metrics, and MCP version. Use mode='local' to save a sanitized Markdown note offline under ~/.stm32-gdb-mcp/issues/ (no gh CLI or network needed), or mode='github' (default) to file a GitHub issue via the gh CLI. Deduplicated per session.",
-   "inputSchema": {
-    "properties": {
-     "description": {
-      "description": "What you were doing and what went wrong.",
-      "type": "string"
-     },
-     "env": {
-      "description": "Agent/IDE + model, e.g. 'Cursor / deepseek-v4-pro'.",
-      "type": "string"
-     },
-     "mode": {
-      "description": "Where to record the issue: 'github' (default, via gh CLI) or 'local' (sanitized local Markdown note).",
-      "enum": [
-       "github",
-       "local"
-      ],
-      "type": "string"
-     },
-     "repo": {
-      "description": "owner/repo to file under when mode='github' (default the MCP repo).",
-      "type": "string"
-     },
-     "session": {
-      "description": "Named debug session; omit for the default target.",
-      "type": "string"
-     },
-     "tags": {
-      "description": "Tags for local issue categorization (e.g. ['build', 'keil', 'ux']).",
-      "items": {
-       "type": "string"
-      },
-      "type": "array"
-     },
-     "title": {
-      "description": "Short issue title, e.g. '[agent] session(action=start) ignores server_args'.",
-      "type": "string"
-     }
-    },
-    "required": [
-     "title",
-     "description"
-    ],
-    "type": "object"
-   },
-   "name": "report_issue"
-  },
-  {
-   "annotations": {
-    "destructiveHint": false,
-    "idempotentHint": false,
     "openWorldHint": false,
     "readOnlyHint": false
    },

@@ -249,9 +249,7 @@ def compute_digest(
     days: float = 7.0,
     top_n: int = 10,
 ) -> dict[str, Any]:
-    """Summarize local flight-recorder logs and saved local issue notes."""
-    from .issue_reporter import list_local_issues
-
+    """Summarize local flight-recorder logs."""
     base = Path(log_dir).expanduser().resolve() if log_dir else default_log_dir()
     since_ts = (time.time() - days * 86400.0) if days and days > 0 else None
     entries = _read_entries(base, since_ts=since_ts)
@@ -300,9 +298,6 @@ def compute_digest(
         })
     slowest.sort(key=lambda item: (item["p95_ms"], item["max_ms"]), reverse=True)
 
-    issues_dir = base / "issues"
-    local_issues = list_local_issues(issues_dir=issues_dir, limit=top_n)
-
     return {
         "log_dir": str(base),
         "days": days,
@@ -327,7 +322,6 @@ def compute_digest(
         "retry_loops": [{"tool": t, "count": c} for t, c in retry_loops.most_common(top_n)],
         "compact_escapes": [{"tool": t, "count": c} for t, c in compact_escapes.most_common(top_n)],
         "slowest_tools": slowest[:5],
-        "local_issues": local_issues,
     }
 
 
@@ -364,15 +358,11 @@ def format_digest(digest: dict[str, Any]) -> str:
             lines.append(
                 f"  - {item['tool']}: p95={item['p95_ms']}ms, max={item['max_ms']}ms ({item['calls']} calls)"
             )
-    if digest["local_issues"]:
-        lines.append(f"\nLocal issue notes ({len(digest['local_issues'])} recent):")
-        for item in digest["local_issues"]:
-            lines.append(f"  - {item['title']} ({item['file']})")
     return "\n".join(lines)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Summarize local stm32-gdb-mcp usage logs and saved issues.")
+    parser = argparse.ArgumentParser(description="Summarize local stm32-gdb-mcp usage logs.")
     parser.add_argument("--days", type=float, default=7.0, help="Lookback window in days (0 = all).")
     parser.add_argument("--log-dir", default=None, help="Override local log directory.")
     parser.add_argument("--json", action="store_true", help="Emit JSON instead of human-readable text.")

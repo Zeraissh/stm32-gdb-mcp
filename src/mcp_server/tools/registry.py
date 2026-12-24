@@ -63,7 +63,7 @@ TOOL_ORDER: list[str] = [
     "decode_peripheral_register", "read_typed_memory", "write_typed_memory", "set_debug_profile",
     "get_debug_profile", "load_debug_config", "save_debug_config", "validate_debug_config",
     "track_variable", "get_session", "clear_session_journal", "list_sessions", "close_session",
-    "get_timeouts", "set_timeouts", "report_issue", "export_debug_report", "run_scenario",
+    "get_timeouts", "set_timeouts", "export_debug_report", "run_scenario",
     "run_to_line", "disassemble", "list_functions", "list_variables", "lookup_type", "sizeof",
     "address_of", "capture_coredump", "load_coredump", "verify_flash", "flash_erase",
     "read_cycle_counter",

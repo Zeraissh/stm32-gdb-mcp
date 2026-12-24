@@ -38,9 +38,6 @@ from .hub_dashboard import hub_dashboard
 # selector, which routes to the shared hub daemon or the in-process manager
 # (STM32_GDB_MCP_HUB_MODE) on first hub use.
 from .hub_remote import hub_manager  # noqa: F401
-
-# file_issue stays a module global for the same reason as the composites above.
-from .issue_reporter import file_issue  # noqa: F401
 from .log_reader import FileLogReader, ProcessLogReader, SerialLogReader
 from .memory_guard import MemoryWriteGuard
 
@@ -108,7 +105,6 @@ _acceptance = {"current": None, "last_result": None}  # loaded AcceptanceSpec + 
 _loop = {"current": None}  # bounded acceptance-loop state (Pillar C) for the default session
 _design = {"current": None, "last_render": None}  # FrameworkPlan + last render (Pillar D) for default session
 _spec = {"current": None}  # translated product spec (spec_model -> design params) for the default session
-_reported_issues: dict[str, str] = {}  # fingerprint -> issue url (in-session dedup)
 _tool_catalog: dict[str, Tool] = {}
 _base_catalog: dict[str, Tool] = {}
 
@@ -302,7 +298,6 @@ def _make_context(sess) -> ToolContext:
         spec=sess.spec,
         session_journal=g["session_journal"],
         session_manager=g["session_manager"],
-        reported_issues=g["_reported_issues"],
         tool_catalog=lambda: g["_tool_catalog"],
         logger=logger,
         fns=types.SimpleNamespace(
@@ -313,7 +308,6 @@ def _make_context(sess) -> ToolContext:
             run_for_duration=g["run_for_duration"],
             capture_state=g["capture_state"],
             debug_until=g["debug_until"],
-            file_issue=g["file_issue"],
             hub_manager=g["hub_manager"],
         ),
         dispatch=lambda tool_name, tool_args: g["_dispatch_tool"](tool_name, tool_args),

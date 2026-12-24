@@ -45,7 +45,6 @@ class ToolContext:
     # Server singletons.
     session_journal: Any
     session_manager: Any
-    reported_issues: dict
     tool_catalog: Callable[[], dict]  # live view of the advertised-tool catalog
     logger: logging.Logger
 
