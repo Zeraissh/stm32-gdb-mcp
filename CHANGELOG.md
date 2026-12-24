@@ -25,8 +25,8 @@
   **结构化 `next_calls`**：可直接执行的建议同步以 `next_calls: [{"tool", "args"}]` 形式输出（compact 模式下隐藏工具自动包装为 `call_read` / `call`）。
 - **Leaner advertised schemas**: trivial family `oneOf` branches fold into a single `enum` branch, duplicate `title`s and redundant `"Optional "` prefixes are stripped, cutting the compact 27-tool surface from ~44.2k to ~41.0k chars without losing validation strictness. /
   **精简 Schema 体积**：合并无额外约束的 family `oneOf` 分支、移除冗余 `title` 与 `"Optional "` 前缀，在保持校验严格度不变的前提下将 compact 工具面从 ~44.2k 字符压缩至 ~41.0k 字符。
-- **Renode end-to-end eval harness & `server_type="remote"`**: added `server_type="remote"` to attach to an existing GDB server (Renode, QEMU, hand-started OpenOCD) without spawning or shutting it down, plus `evals/renode/` (4 scenarios: bring-up, HardFault/DIVBYZERO triage, breakpoint + RAM patch + verify, and agent-UX guardrails) and a manual/weekly GitHub Actions workflow. /
-  **Renode 端到端评测与 `server_type="remote"`**：新增 `server_type="remote"` 附着到外部 GDB Server（Renode/QEMU/手动 OpenOCD，不拉起也不关闭），并新增 `evals/renode/`（4 个端到端场景：建连、HardFault/DIVBYZERO 归因、断点改内存验证修复、Agent UX 守卫）及 GitHub Actions 工作流。
+- **Renode end-to-end eval harness & `server_type="remote"`**: added `server_type="remote"` to attach to an existing GDB server (Renode, QEMU, hand-started OpenOCD) without spawning or shutting it down, plus `evals/renode/` (7 scenarios: bring-up, HardFault/DIVBYZERO triage, breakpoint + RAM patch + verify, agent-UX guardrails, UART PTY serial exchange, FreeRTOS inspection + UNDEFINSTR fault + stack analysis, and 2-node `batch(parallel=true)` debugging) and a manual/weekly GitHub Actions workflow. /
+  **Renode 端到端评测与 `server_type="remote"`**：新增 `server_type="remote"` 附着到外部 GDB Server（Renode/QEMU/手动 OpenOCD，不拉起也不关闭），并新增 `evals/renode/`（7 个端到端场景：建连、HardFault/DIVBYZERO 归因、断点改内存验证修复、Agent UX 守卫、UART PTY 串口交互、FreeRTOS 检查 + UNDEFINSTR 故障与栈分析、双节点 `batch(parallel=true)` 并发调试）及 GitHub Actions 工作流。
 
 ## [0.17.1] - 2026-12-18
 

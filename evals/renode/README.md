@@ -46,6 +46,9 @@ STM32_GDB_MCP_RUN_RENODE_EVALS=1 pytest tests/test_renode_evals.py
 | `scenarios/02_fault_triage.yaml` | Renode | Break on `HardFault_Handler`, `run_and_wait`, `reconstruct_fault_context` & `diagnose_fault` classifying `DIVBYZERO` in `process_config` |
 | `scenarios/03_breakpoint_and_patch.yaml` | Renode | Break on `app_init`, read `g_divisor == 0`, locate symbol, patch RAM to `4` via `typed_memory`, run and verify `g_result == 25` without HardFault |
 | `scenarios/04_agent_ux_guardrails.yaml` | None | Compact default (27 tools), invalid-action/typo/missing-arg errors, legacy `tool_help` mapping, output-budget truncation + `get_result` paging via `next_calls` |
+| `scenarios/05_uart_serial.yaml` | Renode (PTY) | Bridge STM32L151 `USART1` to a host PTY, exchange `PING`/`PONG` and `STATUS` via `serial(action=exchange)`, and verify `g_rx_count` in SRAM via GDB |
+| `scenarios/06_freertos_and_undef_fault.yaml` | Renode | `read_freertos(detect/current_task/task_lists/heap)` + `snapshot(scope=rtos)` on real SRAM/DWARF, then trigger `UNDEFINSTR` UsageFault and verify `reconstruct_fault_context` + `analyze_stack` |
+| `scenarios/07_multi_node_parallel.yaml` | Renode × 2 | Two independent STM32L151 nodes debugged concurrently via `session="node_a"` / `"node_b"` and `batch(parallel=true)` / `batch_read(parallel=true)` |
 
 ## Agent-loop mode
 

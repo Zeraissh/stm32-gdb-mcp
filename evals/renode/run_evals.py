@@ -61,6 +61,13 @@ FIRMWARE: dict[str, dict[str, str]] = {
         "platform": "platforms/stm32l151_eval.resc",
         "mcu": "STM32L151RC",
     },
+    "stm32l151_evalkit": {
+        "source": "evals/renode/firmware/stm32l151_evalkit",
+        "elf": "stm32l151_evalkit.elf",
+        "platform": "platforms/stm32l151_eval.resc",
+        "uart_platform": "platforms/stm32l151_uart_eval.resc",
+        "mcu": "STM32L151RC",
+    },
 }
 
 STEP_KINDS = ("tool", "renode", "sleep")
@@ -104,6 +111,10 @@ def validate_scenario(raw: Any, source: str = "<scenario>") -> dict:
     if simulator == "renode":
         if firmware not in FIRMWARE:
             raise ScenarioError(f"{source}: firmware must be one of {sorted(FIRMWARE)}, got {firmware!r}")
+    nodes = int(raw.get("nodes", 1))
+    if nodes < 1 or nodes > 8:
+        raise ScenarioError(f"{source}: nodes must be between 1 and 8, got {nodes!r}")
+    uart_pty = bool(raw.get("uart_pty", False))
     steps = raw.get("steps")
     if not isinstance(steps, list) or not steps:
         raise ScenarioError(f"{source}: 'steps' must be a non-empty list")
@@ -139,6 +150,7 @@ def validate_scenario(raw: Any, source: str = "<scenario>") -> dict:
             "args": args,
             "expect": expect,
             "save": save,
+            "node": step.get("node", 1),
             "timeout_sec": float(step.get("timeout_sec", 60)),
             "continue_on_failure": bool(step.get("continue_on_failure", False)),
             "always_run": bool(step.get("always_run", False)),
@@ -148,6 +160,8 @@ def validate_scenario(raw: Any, source: str = "<scenario>") -> dict:
         "description": str(raw.get("description", "")).strip(),
         "simulator": simulator,
         "firmware": firmware,
+        "nodes": nodes,
+        "uart_pty": uart_pty,
         "xfail": raw.get("xfail"),
         "skip": raw.get("skip"),
         "env": {str(k): str(v) for k, v in (raw.get("env") or {}).items()},
@@ -538,11 +552,12 @@ def port_listening(port: int) -> bool:
 class RenodeSim:
     """One headless Renode instance with a telnet monitor and a GDB server."""
 
-    def __init__(self, renode: str, platform: Path, elf: Path, log_path: Path):
+    def __init__(self, renode: str, platform: Path, elf: Path, log_path: Path, uart_pty: Path | None = None):
         self.renode = renode
         self.platform = platform
         self.elf = elf
         self.log_path = log_path
+        self.uart_pty = uart_pty
         self.gdb_port = free_port()
         self.monitor_port = free_port()
         self.process: subprocess.Popen | None = None
@@ -550,7 +565,13 @@ class RenodeSim:
         self._log_handle = None
 
     def start(self, timeout: float = 90.0) -> None:
-        script = (f"$elf=@{self.elf}; $gdb_port={self.gdb_port}; include @{self.platform}")
+        parts = [f"$elf=@{self.elf}", f"$gdb_port={self.gdb_port}"]
+        if self.uart_pty is not None:
+            with contextlib.suppress(OSError):
+                self.uart_pty.unlink()
+            parts.append(f"$uart_pty=@{self.uart_pty}")
+        parts.append(f"include @{self.platform}")
+        script = "; ".join(parts)
         self._log_handle = open(self.log_path, "w", encoding="utf-8")  # noqa: SIM115 - closed in stop()
         self.process = subprocess.Popen(
             [self.renode, "--disable-xwt", "--plain", "-P", str(self.monitor_port), "-e", script],
@@ -561,7 +582,8 @@ class RenodeSim:
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
                 raise RuntimeError(f"Renode exited early (code {self.process.returncode}); see {self.log_path}")
-            if port_listening(self.gdb_port) and port_listening(self.monitor_port):
+            pty_ready = self.uart_pty is None or self.uart_pty.exists()
+            if port_listening(self.gdb_port) and port_listening(self.monitor_port) and pty_ready:
                 return
             time.sleep(0.2)
         raise RuntimeError(f"Renode GDB port {self.gdb_port} not listening after {timeout}s; see {self.log_path}")
@@ -661,7 +683,7 @@ async def run_scenario(scenario: dict, config: RunConfig, log=print) -> Scenario
     scenario_out.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
     variables: dict[str, Any] = {"REPO_ROOT": str(REPO_ROOT)}
-    sim: RenodeSim | None = None
+    sims: list[RenodeSim] = []
     try:
         if scenario["simulator"] == "renode":
             if not config.renode:
@@ -669,10 +691,22 @@ async def run_scenario(scenario: dict, config: RunConfig, log=print) -> Scenario
                 return result
             spec = FIRMWARE[scenario["firmware"]]
             elf = config.elf_override or build_firmware(scenario["firmware"], config.build_dir, log=log)
-            sim = RenodeSim(config.renode, HERE / spec["platform"], elf, scenario_out / "renode.log")
-            sim.start()
-            variables.update(GDB_PORT=sim.gdb_port, ELF=str(elf), MCU=spec["mcu"],
+            use_pty = bool(scenario.get("uart_pty"))
+            platform_rel = spec["uart_platform"] if use_pty and "uart_platform" in spec else spec["platform"]
+            node_count = int(scenario.get("nodes", 1))
+            for idx in range(1, node_count + 1):
+                log_name = "renode.log" if node_count == 1 else f"renode_node{idx}.log"
+                pty_path = (scenario_out / (f"uart_node{idx}.pty" if node_count > 1 else "uart1.pty")) if use_pty else None
+                node_sim = RenodeSim(config.renode, HERE / platform_rel, elf, scenario_out / log_name, uart_pty=pty_path)
+                node_sim.start()
+                sims.append(node_sim)
+                variables[f"GDB_PORT_{idx}"] = node_sim.gdb_port
+                if pty_path is not None:
+                    variables[f"UART_PTY_{idx}"] = str(pty_path)
+            variables.update(GDB_PORT=sims[0].gdb_port, ELF=str(elf), MCU=spec["mcu"],
                              FIRMWARE_SRC=str(REPO_ROOT / spec["source"]))
+            if sims[0].uart_pty is not None:
+                variables["UART_PTY"] = str(sims[0].uart_pty)
         state_dir = Path(tempfile.mkdtemp(prefix=f"evals-{scenario['name']}-"))
         params = StdioServerParameters(
             command=config.server_cmd[0], args=config.server_cmd[1:],
@@ -691,7 +725,7 @@ async def run_scenario(scenario: dict, config: RunConfig, log=print) -> Scenario
                 }
                 if config.mode == "agent" and scenario.get("agent"):
                     await _run_agent_phase(scenario, session, listed.tools, variables, config, result, log)
-                failed = await _run_steps(scenario, session, sim, variables, result, transcript, config, log)
+                failed = await _run_steps(scenario, session, sims, variables, result, transcript, config, log)
         reason = next((f"step {s.index} ({s.name}): {s.failures[0]}" for s in result.steps if not s.passed), "")
         result.status, result.reason = finalize_status(scenario, failed, reason)
     except Exception as exc:  # noqa: BLE001 - one broken scenario must not stop the run
@@ -700,13 +734,13 @@ async def run_scenario(scenario: dict, config: RunConfig, log=print) -> Scenario
         if result.status == "fail":
             result.status = "error"
     finally:
-        if sim is not None:
-            sim.stop()
+        for node_sim in sims:
+            node_sim.stop()
         result.duration_s = round(time.monotonic() - started, 2)
     return result
 
 
-async def _run_steps(scenario, session, sim, variables, result, transcript, config, log) -> bool:
+async def _run_steps(scenario, session, sims, variables, result, transcript, config, log) -> bool:
     failed = False
     stopped = False
     for index, step in enumerate(scenario["steps"]):
@@ -720,9 +754,11 @@ async def _run_steps(scenario, session, sim, variables, result, transcript, conf
                 await asyncio.sleep(float(step["target"]))
             elif step["kind"] == "renode":
                 command = substitute(str(step["target"]), variables)
-                reply = await asyncio.to_thread(sim.monitor, command)
-                record.excerpt = reply[-500:]
-                record.args = {"command": command}
+                target_node = step.get("node", 1)
+                targets = sims if target_node == "all" else [sims[int(target_node) - 1]]
+                replies = [await asyncio.to_thread(node_sim.monitor, command) for node_sim in targets]
+                record.excerpt = "\n".join(replies)[-500:]
+                record.args = {"command": command, "node": target_node}
             else:
                 args = substitute(step["args"], variables)
                 record.args = args

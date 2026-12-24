@@ -1,0 +1,21 @@
+:name: stm32-gdb-mcp eval target with UART PTY (STM32L151, Cortex-M3)
+:description: Loads a firmware ELF on Renode's STM32L151 platform, attaches a host PTY to USART1, and exposes a GDB server.
+:
+: Variables (override with -e before including this script):
+:   $elf       firmware ELF to load (required)
+:   $gdb_port  TCP port for Renode's GDB server (default 3333)
+:   $uart_pty  Host PTY symlink path for USART1 (required)
+
+$gdb_port?=3333
+
+using sysbus
+mach create "stm32l151"
+machine LoadPlatformDescription @platforms/cpus/stm32l151.repl
+
+logLevel 3
+
+emulation CreateUartPtyTerminal "uart1_pty" $uart_pty true
+connector Connect sysbus.usart1 uart1_pty
+
+sysbus LoadELF $elf
+machine StartGdbServer $gdb_port false

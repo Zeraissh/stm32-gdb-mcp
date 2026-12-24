@@ -32,11 +32,17 @@ H = _load_harness()
 def test_all_checked_in_scenarios_validate():
     scenarios = H.discover_scenarios()
     names = [s["name"] for s in scenarios]
-    assert len(names) >= 4
-    assert "bringup_capture_state" in names
-    assert "fault_triage_divbyzero" in names
-    assert "breakpoint_inspect_and_patch" in names
-    assert "agent_ux_guardrails" in names
+    assert len(names) >= 7
+    for expected in (
+        "bringup_capture_state",
+        "fault_triage_divbyzero",
+        "breakpoint_inspect_and_patch",
+        "agent_ux_guardrails",
+        "uart_serial_exchange",
+        "freertos_and_undef_fault",
+        "multi_node_parallel_batch",
+    ):
+        assert expected in names
 
 
 def test_validate_scenario_rejects_bad_shapes():
@@ -46,6 +52,8 @@ def test_validate_scenario_rejects_bad_shapes():
         H.validate_scenario({"name": "x", "simulator": "qemu", "steps": [{"sleep": 0.1}]})
     with pytest.raises(H.ScenarioError):
         H.validate_scenario({"name": "x", "simulator": "renode", "firmware": "unknown", "steps": [{"sleep": 0.1}]})
+    with pytest.raises(H.ScenarioError):
+        H.validate_scenario({"name": "x", "simulator": "none", "nodes": 0, "steps": [{"sleep": 0.1}]})
     with pytest.raises(H.ScenarioError):
         H.validate_scenario({"name": "x", "simulator": "none", "steps": [{"renode": "start"}]})
     with pytest.raises(H.ScenarioError):

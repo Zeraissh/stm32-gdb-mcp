@@ -46,6 +46,9 @@ STM32_GDB_MCP_RUN_RENODE_EVALS=1 pytest tests/test_renode_evals.py
 | `scenarios/02_fault_triage.yaml` | Renode | `HardFault_Handler` 断点、`run_and_wait`、`reconstruct_fault_context` 与 `diagnose_fault` 识别 `process_config` 中的 `DIVBYZERO` |
 | `scenarios/03_breakpoint_and_patch.yaml` | Renode | `app_init` 断点、读取 `g_divisor == 0`、符号寻址、`typed_memory` 写 `4`、继续运行并验证 `g_result == 25` 且未触发 HardFault |
 | `scenarios/04_agent_ux_guardrails.yaml` | 无 | 默认 compact（27 工具）、非法 action/拼写/缺参报错、`tool_help` 旧名映射、输出截断与 `next_calls` -> `get_result` 分页 |
+| `scenarios/05_uart_serial.yaml` | Renode (PTY) | 将 STM32L151 `USART1` 桥接到宿主机 PTY，通过 `serial(action=exchange)` 收发 `PING`/`PONG` 与 `STATUS`，并经 GDB 校验 SRAM 中的 `g_rx_count` |
+| `scenarios/06_freertos_and_undef_fault.yaml` | Renode | 真实 SRAM/DWARF 下的 `read_freertos(detect/current_task/task_lists/heap)` 与 `snapshot(scope=rtos)`，随后触发 `UNDEFINSTR` UsageFault 并验证 `reconstruct_fault_context` + `analyze_stack` |
+| `scenarios/07_multi_node_parallel.yaml` | Renode × 2 | 两个独立 STM32L151 节点通过 `session="node_a"` / `"node_b"` 与 `batch(parallel=true)` / `batch_read(parallel=true)` 并发调试 |
 
 ## 已知仿真器限制
 
