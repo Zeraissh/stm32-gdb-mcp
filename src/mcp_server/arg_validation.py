@@ -32,7 +32,7 @@ from jsonschema import Draft202012Validator
 from mcp.types import TextContent, Tool
 
 from .tool_response import content_error
-from .tool_surface import MERGED
+from .tool_surface import MERGED, family_spec
 
 # Dispatchers check their own envelopes (steps/tool/args) and forward each inner
 # call back through the handler, where it is checked in turn.
@@ -65,12 +65,14 @@ def _close(word: str, candidates) -> str | None:
 
 def _family_target(name: str, arguments: dict, base_catalog: dict[str, Tool]):
     """(label, schema, args_to_check, usage) for a family call, or an error list."""
-    discriminator, mapping, _summary, _arg_help = MERGED[name]
+    spec = family_spec(name)
+    assert spec is not None
+    discriminator, mapping = spec
     choice = arguments.get(discriminator)
     choices = list(mapping)
     if choice is None:
         return [content_error(
-            f"{name} needs '{discriminator}', one of {choices}. {_usage(name)}",
+            f"{name} needs '{discriminator}', one of {choices}. {_usage(name)}".rstrip(),
             code="missing_argument",
             suggested_next_actions=[f"tool_help(name={name})"],
         )]
@@ -78,7 +80,7 @@ def _family_target(name: str, arguments: dict, base_catalog: dict[str, Tool]):
         hint = _close(str(choice), choices)
         did_you_mean = f" Did you mean {discriminator}='{hint}'?" if hint else ""
         return [content_error(
-            f"{name}: {discriminator}={choice!r} is not one of {choices}.{did_you_mean} {_usage(name)}",
+            f"{name}: {discriminator}={choice!r} is not one of {choices}.{did_you_mean} {_usage(name)}".rstrip(),
             code="invalid_argument",
             suggested_next_actions=[f"tool_help(name={name})"],
         )]
@@ -90,7 +92,10 @@ def _family_target(name: str, arguments: dict, base_catalog: dict[str, Tool]):
 
 
 def _other_actions_using(name: str, arg: str, chosen: str, base_catalog: dict[str, Tool]) -> list[str]:
-    discriminator, mapping, *_ = MERGED[name]
+    spec = family_spec(name)
+    if spec is None:
+        return []
+    _discriminator, mapping = spec
     users = []
     for choice, tool_name in mapping.items():
         tool = base_catalog.get(tool_name)
@@ -105,14 +110,15 @@ def check_arguments(name: str, arguments: dict, *, catalog: dict[str, Tool],
     if name in SKIP or not isinstance(arguments, dict):
         return ArgumentCheck()
 
-    if name in MERGED:
+    spec = family_spec(name)
+    if spec is not None:
         resolved = _family_target(name, arguments, base_catalog)
         if resolved is None:
             return ArgumentCheck()
         if isinstance(resolved, list):
             return ArgumentCheck(error=resolved)
         label, schema, args, usage = resolved
-        chosen = arguments.get(MERGED[name][0])
+        chosen = arguments.get(spec[0])
     else:
         tool = catalog.get(name) or base_catalog.get(name)
         if tool is None:

@@ -330,8 +330,8 @@ def build_firmware(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     name="load_symbols",
     description="Loads symbols from an ELF/AXF into the current GDB session WITHOUT flashing. "
                 "Symbols are per-session, so after a fresh connect or session(action=recover) "
-                "you need this (or flash_firmware) before symbol breakpoints resolve. Falls back "
-                "to the debug profile's elf_path if elf_path is omitted; use flash_firmware or "
+                "you need this (or flash(action=program)) before symbol breakpoints resolve. Falls back "
+                "to the debug profile's elf_path if elf_path is omitted; use flash(action=program) or "
                 "flash_and_run when you want to program target flash too.",
     inputSchema={
         "type": "object",
@@ -408,7 +408,7 @@ def load_symbols(ctx: ToolContext, arguments: dict) -> list[TextContent]:
                 "profile elf_path when that is a different file. Refuses "
                 "(elf_layout_unsupported) an AXF GDB would flash incompletely; "
                 "convert it with fromelf --bin and flash that .bin. Prefer flash_and_run "
-                "to stop at main with decoded context, or load_symbols to attach without flashing.",
+                "to stop at main with decoded context, or flash(action=load_symbols) to attach without flashing.",
     inputSchema={
         "type": "object",
         "properties": {

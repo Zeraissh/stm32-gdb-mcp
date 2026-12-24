@@ -78,10 +78,11 @@ def test_compact_instructions_route_hidden_tools_through_call(monkeypatch):
     text = server_metadata.render_server_instructions()
 
     assert 'call_read(tool="snapshot", args={"scope": "rtos"})' in text
-    assert 'call(tool="debug_config", args={"action": "load"' in text
+    assert 'call(tool="target_config", args={"action": "setup_swo"' in text
     assert 'call_read(tool="sample_pc", args={"enable": false})' in text
     # Visible tools are left as direct calls.
     assert "session(action=start)" in text
+    assert "debug_profile(action=load" in text
     assert "execution(action=halt)" in text
     # No direct call to a hidden family outside the "Unlisted families" line.
     body = "\n".join(line for line in text.splitlines() if not line.startswith("Unlisted families"))
@@ -97,7 +98,8 @@ def test_full_instructions_keep_direct_calls(monkeypatch):
     text = server_metadata.render_server_instructions()
 
     assert "snapshot(scope=rtos)" in text
-    assert "debug_config(action=load, path=...)" in text
+    assert "debug_profile(action=load, path=...)" in text
+    assert "target_config(action=setup_swo, hclk_hz=...)" in text
     assert "Unlisted families" not in text
     assert "{families}" not in text
 

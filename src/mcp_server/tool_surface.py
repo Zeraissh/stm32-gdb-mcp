@@ -78,23 +78,30 @@ DESIGN_TOOLS = {
 MERGED = {
     "session": ("action",
         {"start": "start_debug_session", "stop": "stop_debug_session", "recover": "recover_session",
-         "get": "get_session", "list": "list_sessions", "close": "close_session"},
+         "get": "get_session", "list": "list_sessions", "close": "close_session",
+         "clear_journal": "clear_session_journal"},
         "Debug session lifecycle and inspection. Use detect_probe before action=start and self_check right after; prefer flash_and_run for one-call bring-up.",
         "action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location]) | "
         "stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit]) | list | "
-        "close(session_id[,stop_adopted])."),
+        "close(session_id[,stop_adopted]) | clear_journal."),
     "execution": ("action",
         {"continue": "continue_execution", "halt": "halt_execution", "run_and_wait": "run_and_wait",
-         "run_for_duration": "run_for_duration", "step": "step"},
+         "run_for_duration": "run_for_duration", "step": "step",
+         "run_to_line": "run_to_line", "wait_for_stop": "wait_for_stop"},
         "Target execution control. Prefer debug_until for one-call breakpoint+run+backtrace, or flash_and_run after rebuilding.",
         "action=continue | halt | run_and_wait([timeout_sec]) | "
-        "run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over]). "
-        "step kind=over|into|out|instruction."),
+        "run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over]) | "
+        "run_to_line(location) | wait_for_stop([timeout_sec]). step kind=over|into|out|instruction."),
     "logging": ("action",
         {"start": "start_logging", "stop": "stop_logging", "get": "get_logs", "clear": "clear_logs"},
         "Passive firmware log capture (rtt|swo|uart). Prefer serial for interactive AT or binary request-response frames.",
         "action=start(channel[,port,baudrate,command,args,file,timeout]) | stop(channel) | "
         "get(channel[,limit,since_index,clear]) | clear(channel)."),
+    "target_config": ("action",
+        {"set_speed": "set_adapter_speed", "freeze": "configure_debug_freeze", "setup_swo": "setup_swo"},
+        "Low-frequency SWD/target hardware tuning: adapter clock, DBGMCU peripheral freeze, and SWO/ITM setup.",
+        "action=set_speed(khz) | freeze(peripherals[,family,apply]) | "
+        "setup_swo(hclk_hz[,swo_hz,port,output,tpiu_name,apply_openocd])."),
     "serial": ("action",
         {"ports": "list_serial_ports", "open": "open_serial_port", "close": "close_serial_port",
          "exchange": "serial_exchange", "send": "serial_send", "read": "serial_read"},
@@ -109,6 +116,16 @@ MERGED = {
         "action=set([location,breakpoints,condition,temporary,ignore_count]) | "
         "delete([breakpoint_id,breakpoint_ids,all]) | list | watch(location,access_type). "
         "access_type=r|w|a."),
+    "flash": ("action",
+        {"program": "flash_firmware", "erase": "flash_erase", "verify": "verify_flash",
+         "load_symbols": "load_symbols"},
+        "Flash programming, erase, verification, and symbol loading. Prefer flash_and_run for one-call build+flash+run-to-main.",
+        "action=program(file_path[,address,symbols,reset_run]) | erase(address,length[,sector_size_bytes,verify]) | "
+        "verify(file_path[,include_writable]) | load_symbols([elf_path])."),
+    "svd": ("action",
+        {"load": "load_svd", "decode": "decode_peripheral_register"},
+        "SVD loading and peripheral register decoding. Prefer read_peripheral_register for everyday named register reads (it auto-discovers SVD).",
+        "action=load([filepath,mcu]) | decode([peripheral,register,registers])."),
     "expressions": ("action",
         {"assert": "assert_expressions", "capture": "capture_expressions", "compare": "compare_expressions_after_action"},
         "Batch C/GDB expression assertions and before/after comparisons. Prefer read_variable for one variable or time-series sampling.",
@@ -121,14 +138,12 @@ MERGED = {
         {"get": "get_timeouts", "set": "set_timeouts"},
         "GDB operation timeouts.",
         "action=get | set(overrides)."),
-    "debug_config": ("action",
-        {"load": "load_debug_config", "save": "save_debug_config", "validate": "validate_debug_config"},
-        "YAML debug-config file management.",
-        "action=load(path) | save(path,config) | validate(config)."),
     "debug_profile": ("action",
-        {"get": "get_debug_profile", "set": "set_debug_profile"},
-        "In-memory active debug profile (mcu/elf/svd/probe/build/hub). Use call(tool='debug_config', ...) to load or save YAML files.",
-        "action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,build,notes,merge]). "
+        {"get": "get_debug_profile", "set": "set_debug_profile",
+         "load": "load_debug_config", "save": "save_debug_config", "validate": "validate_debug_config"},
+        "Active debug profile and YAML debug-config files (mcu/elf/svd/probe/build/hub).",
+        "action=get | set([mcu,elf_path,svd_path,board,probe,server_type,server_args,project_root,hub,build,notes,merge]) | "
+        "load(path) | save(path,config) | validate(config). "
         "Nested blocks replace by default; pass merge=true to deep-merge."),
     "read_registers": ("what",
         {"core": "read_core_registers", "fault": "read_fault_registers", "cycle": "read_cycle_counter"},
@@ -139,10 +154,6 @@ MERGED = {
          "resolve": "resolve_address", "functions": "list_functions", "variables": "list_variables"},
         "ELF symbol and type metadata introspection. Prefer read_variable or read_memory to inspect live target values.",
         "what=size(expr) | type(expr) | address(symbol) | resolve(expr) | functions([regex]) | variables([regex])."),
-    "typed_memory": ("action",
-        {"read": "read_typed_memory", "write": "write_typed_memory"},
-        "Typed memory access.",
-        "action=read(address,width_bits,count) | write(address,value,width_bits). width_bits=8|16|32|64."),
     "write_guard": ("action",
         {"policy": "set_write_policy", "audit": "get_write_audit_log"},
         "Memory-write guardrail.",
@@ -152,9 +163,9 @@ MERGED = {
         "Full exportable diagnostic snapshot (including optional logs/project/RTOS). Prefer capture_state for fast halted PC/stack/locals triage.",
         "scope=full([include_project,include_rtos,include_logs,log_limit,project_root]) | rtos."),
     "frame": ("action",
-        {"select": "select_frame", "source": "list_source", "variables": "read_frame_variables"},
-        "Stack-frame navigation and per-frame source/locals. Prefer read_call_stack for the full backtrace or capture_state for the innermost frame.",
-        "action=select(level) | source([location,count]) | variables([level,include_raw])."),
+        {"backtrace": "read_call_stack", "select": "select_frame", "source": "list_source", "variables": "read_frame_variables"},
+        "Call stack backtrace, frame navigation, and per-frame source/locals. Prefer capture_state for fast innermost-frame triage.",
+        "action=backtrace([include_raw]) | select(level) | source([location,count]) | variables([level,include_raw])."),
     "session_diagnostics": ("what",
         {"health": "check_session_health", "events": "get_gdb_events", "server_logs": "get_gdb_server_logs"},
         "Session/transport diagnostics.",
@@ -174,9 +185,32 @@ MERGED = {
         "the one deliberate self-confirming exception). hub(action=data, exclusive=true) isolates the rack."),
 }
 
+# Retired family names kept as dispatch-only aliases so existing callers/scripts
+# never break. Not advertised in list_tools().
+LEGACY_FAMILIES: dict[str, tuple[str, dict[str, str]]] = {
+    "debug_config": ("action", {
+        "load": "load_debug_config",
+        "save": "save_debug_config",
+        "validate": "validate_debug_config",
+    }),
+    "typed_memory": ("action", {
+        "read": "read_typed_memory",
+        "write": "write_typed_memory",
+    }),
+}
+
+
+def family_spec(name: str) -> tuple[str, dict[str, str]] | None:
+    """(discriminator, choice->tool mapping) for any advertised or retired family."""
+    entry = MERGED.get(name)
+    if entry is not None:
+        return entry[0], entry[1]
+    return LEGACY_FAMILIES.get(name)
+
+
 MERGED_AWAY = (
     {old for _, mapping, *_ in MERGED.values() for old in mapping.values()}
-    | {"detect_rtos"}
+    | {"detect_rtos", "read_typed_memory", "write_typed_memory"}
 )
 
 _CANONICAL_ACTION_MAP: dict[str, tuple[str, str, str]] = {
@@ -185,6 +219,13 @@ _CANONICAL_ACTION_MAP: dict[str, tuple[str, str, str]] = {
     for choice, old in mapping.items()
 }
 _CANONICAL_ACTION_MAP["detect_rtos"] = ("read_freertos", "what", "detect")
+
+
+_LEGACY_TOOL_REPLACEMENTS: dict[str, str] = {
+    "debug_config": "debug_profile",
+    "read_typed_memory": "read_memory",
+    "write_typed_memory": "write_memory",
+}
 
 
 def canonicalize_suggested_action(action: str) -> str:
@@ -201,6 +242,9 @@ def canonicalize_suggested_action(action: str) -> str:
     else:
         name = text
         args = ""
+    if name in _LEGACY_TOOL_REPLACEMENTS:
+        replacement = _LEGACY_TOOL_REPLACEMENTS[name]
+        return f"{replacement}({args})" if args else replacement
     target = _CANONICAL_ACTION_MAP.get(name)
     if target is None:
         return action
@@ -219,7 +263,7 @@ def known_tool_names() -> set[str]:
     """Every name ``call`` can dispatch: registered singles, families, inline dispatchers."""
     from .tools.registry import REGISTRY  # lazy: the tools package imports this module
 
-    return set(REGISTRY) | set(MERGED) | set(_INLINE_TOOL_NAMES)
+    return set(REGISTRY) | set(MERGED) | set(LEGACY_FAMILIES) | set(_INLINE_TOOL_NAMES)
 
 
 def _split_top_level(text: str) -> list[str]:
@@ -421,7 +465,7 @@ READ_ONLY_EXTRAS = {
 }
 
 HARDWARE_WRITE_TOOLS = {
-    "flash_firmware", "flash_and_run", "flash_erase", "reset_target", "write_memory", "typed_memory",
+    "flash", "target_config", "flash_firmware", "flash_and_run", "flash_erase", "reset_target", "write_memory",
     "set_adapter_speed", "setup_swo", "configure_debug_freeze",
     # Family-level: cutting VBUS is at least as destructive as a reset. describe_hub
     # is reachable read-only through call_read (see READ_ONLY_EXTRAS).
@@ -497,7 +541,7 @@ def read_only_actions(name: object, args: object = None) -> list[str]:
     """
     if not isinstance(name, str):
         return []
-    family = MERGED.get(name)
+    family = family_spec(name)
     if family is None:
         return []
     allowed = read_only_tool_names()
@@ -552,12 +596,12 @@ def read_only_dispatch_target(name: object, args: object = None) -> str | None:
         return None
     allowed = read_only_tool_names()
     argdict = args if isinstance(args, dict) else {}
-    family = MERGED.get(name)
+    family = family_spec(name)
     if family is None:
         if name not in allowed or not _args_are_read_only(name, argdict):
             return None
         return name
-    discriminator, mapping = family[0], family[1]
+    discriminator, mapping = family
     choice = argdict.get(discriminator)
     target = mapping.get(choice) if isinstance(choice, str) else None
     if target is None:

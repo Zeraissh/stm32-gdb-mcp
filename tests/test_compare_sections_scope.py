@@ -198,4 +198,4 @@ def test_load_symbols_still_warns_when_code_really_differs(monkeypatch, default_
 
     assert payload["data"]["symbols_match"] is False
     assert "read-only section(s) mismatched" in payload["data"]["message"]
-    assert "flash_firmware" in payload["suggested_next_actions"]
+    assert "flash(action=program)" in payload["suggested_next_actions"]

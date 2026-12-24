@@ -133,7 +133,7 @@ def get_prompt(name: str, arguments: dict[str, str] | None = None) -> GetPromptR
             f"2. Call `reconstruct_fault_context`{mcu_clause} to decode CFSR/HFSR/BFAR/MMFAR, "
             "unwind the stacked exception frame, check NVIC active/pending IRQs, SysTick status, "
             "and STM32 RCC reset flags.\n"
-            "3. Call `call_read(tool='read_call_stack', args={})` and "
+            "3. Call `call_read(tool='frame', args={'action': 'backtrace'})` and "
             "`call_read(tool='frame', args={'action': 'source', 'address': <faulting_pc>})` "
             "to inspect the faulting instruction and surrounding C source.\n"
             "4. If FreeRTOS is present, call `read_freertos(what='tasks')` to check for stack overflows.\n"

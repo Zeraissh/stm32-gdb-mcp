@@ -213,7 +213,7 @@ def test_zeros_despite_an_enabled_trace_unit_blame_the_link_not_the_trace_unit(
     message = payload["data"]["message"]
     assert "even though the trace unit IS enabled" in message
     assert "cannot serve memory reads while the core runs" in message
-    assert "read_call_stack" in payload["suggested_next_actions"]
+    assert "frame(action=backtrace)" in payload["suggested_next_actions"]
     assert payload["data"]["hotspots"] == []
 
 
