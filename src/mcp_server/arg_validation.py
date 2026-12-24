@@ -152,7 +152,7 @@ def check_arguments(name: str, arguments: dict, *, catalog: dict[str, Tool],
         for err in errors[:3]:
             where = ".".join(str(p) for p in err.path) or "(arguments)"
             detail = err.message
-            if err.validator == "enum" and isinstance(err.instance, str):
+            if err.validator == "enum" and isinstance(err.instance, str) and isinstance(err.validator_value, (list, tuple)):
                 hint = _close(err.instance, [str(v) for v in err.validator_value])
                 if hint:
                     detail += f" Did you mean '{hint}'?"
