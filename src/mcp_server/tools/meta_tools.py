@@ -184,12 +184,16 @@ def get_result(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     name="get_session",
     description="Returns this session's record by view: 'journal' (every tool call with "
                 "args/ok/summary/duration; supports limit), 'timeline' (compact human-readable "
-                "replay), or 'metrics' (per-tool call counts, success/failure, durations).",
+                "replay), 'metrics' (per-tool counts/durations), or 'scenario' (denoised, "
+                "replayable YAML/JSON scenario with conservative expect assertions; pass "
+                "output_path to save directly).",
     inputSchema={
         "type": "object",
         "properties": {
-            "view": {"type": "string", "enum": ["journal", "timeline", "metrics"], "description": "Which view (default journal)."},
-            "limit": {"type": "integer", "description": "journal: return only the most recent N entries."}
+            "view": {"type": "string", "enum": ["journal", "timeline", "metrics", "scenario"], "description": "Which view (default journal)."},
+            "limit": {"type": "integer", "description": "journal: return only the most recent N entries."},
+            "output_path": {"type": "string", "description": "scenario: save exported YAML/JSON scenario to this path."},
+            "name": {"type": "string", "description": "scenario: name for the exported scenario."},
         }
     }
 ))
@@ -202,7 +206,23 @@ def get_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     if view == "journal":
         entries = ctx.session_journal.get(limit=arguments.get("limit"))
         return [content_success({"run_id": ctx.session_journal.run_id, "count": len(entries), "entries": entries})]
-    raise ValueError(f"Unknown session view '{view}'. Use journal, timeline, or metrics.")
+    if view == "scenario":
+        from ..scenario import export_from_journal, save_scenario
+
+        scenario = export_from_journal(
+            ctx.session_journal.get(),
+            name=arguments.get("name"),
+        )
+        data: dict = {
+            "run_id": ctx.session_journal.run_id,
+            "step_count": len(scenario["steps"]),
+            "scenario": scenario,
+        }
+        output_path = arguments.get("output_path")
+        if output_path:
+            data["path"] = save_scenario(output_path, scenario)
+        return [content_success(data, suggested_next_actions=["run_scenario"])]
+    raise ValueError(f"Unknown session view '{view}'. Use journal, timeline, metrics, or scenario.")
 
 
 @register(Tool(

@@ -57,7 +57,7 @@ and want the agent to get from symptom to root cause with fewer calls.
 | **Fault triage** | `reconstruct_fault_context` (faulting PC → source + RCC reset reason + NVIC/SysTick), `diagnose_fault`, `analyze_stack` |
 | **RTOS** | `read_freertos(what=detect\|current_task\|tasks\|task_lists\|queue\|mutex\|heap)`, `snapshot(scope=rtos)` |
 | **Observe & serial** | `logging(channel=rtt\|swo\|uart)`, `serial(action=ports\|open\|close\|exchange\|send\|read)`, `setup_swo`, `sample_pc` |
-| **Batch & replay** | `batch`, `batch_read` (prompt-free, `parallel=true` across sessions), `call`, `call_read`, `run_scenario` |
+| **Batch & replay** | `batch`, `batch_read` (prompt-free, `parallel=true` across sessions), `call`, `call_read`, `session(action=get, view=scenario)` + `run_scenario` / `stm32-gdb-mcp-replay` |
 | **Multi-board & hub** | Pass `session="name"` to any tool; `hub(action=describe\|power\|data\|cycle\|measure\|discover\|dashboard)` |
 | **Resources & prompts** | Read-only MCP Resources (`stm32://session/state`, `stm32://project/profile`, `stm32://flight/digest`) & Prompts (`diagnose-hardfault`, `bringup-board`, `review-friction`) |
 

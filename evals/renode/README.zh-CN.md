@@ -49,6 +49,7 @@ STM32_GDB_MCP_RUN_RENODE_EVALS=1 pytest tests/test_renode_evals.py
 | `scenarios/05_uart_serial.yaml` | Renode (PTY) | 将 STM32L151 `USART1` 桥接到宿主机 PTY，通过 `serial(action=exchange)` 收发 `PING`/`PONG` 与 `STATUS`，并经 GDB 校验 SRAM 中的 `g_rx_count` |
 | `scenarios/06_freertos_and_undef_fault.yaml` | Renode | 真实 SRAM/DWARF 下的 `read_freertos(detect/current_task/task_lists/heap)` 与 `snapshot(scope=rtos)`，随后触发 `UNDEFINSTR` UsageFault 并验证 `reconstruct_fault_context` + `analyze_stack` |
 | `scenarios/07_multi_node_parallel.yaml` | Renode × 2 | 两个独立 STM32L151 节点通过 `session="node_a"` / `"node_b"` 与 `batch(parallel=true)` / `batch_read(parallel=true)` 并发调试 |
+| `scenarios/08_session_to_scenario.yaml` | Renode | 真实调试会话 → `session(action=get, view=scenario)` 结晶导出 YAML（含 `call_read` 写盘拦截）→ 经 `call(tool=run_scenario)` 确定性闭环回放 |
 
 ## 已知仿真器限制
 

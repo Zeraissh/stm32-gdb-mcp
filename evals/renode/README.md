@@ -49,6 +49,7 @@ STM32_GDB_MCP_RUN_RENODE_EVALS=1 pytest tests/test_renode_evals.py
 | `scenarios/05_uart_serial.yaml` | Renode (PTY) | Bridge STM32L151 `USART1` to a host PTY, exchange `PING`/`PONG` and `STATUS` via `serial(action=exchange)`, and verify `g_rx_count` in SRAM via GDB |
 | `scenarios/06_freertos_and_undef_fault.yaml` | Renode | `read_freertos(detect/current_task/task_lists/heap)` + `snapshot(scope=rtos)` on real SRAM/DWARF, then trigger `UNDEFINSTR` UsageFault and verify `reconstruct_fault_context` + `analyze_stack` |
 | `scenarios/07_multi_node_parallel.yaml` | Renode × 2 | Two independent STM32L151 nodes debugged concurrently via `session="node_a"` / `"node_b"` and `batch(parallel=true)` / `batch_read(parallel=true)` |
+| `scenarios/08_session_to_scenario.yaml` | Renode | Live debug session → `session(action=get, view=scenario)` YAML crystallization (+ `call_read` write guard) → deterministic replay via `call(tool=run_scenario)` |
 
 ## Agent-loop mode
 

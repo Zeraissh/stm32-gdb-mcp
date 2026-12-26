@@ -47,7 +47,12 @@ from .memory_guard import MemoryWriteGuard
 from .openocd_config import detect_probe, find_openocd_scripts, set_probe_cache_generation, suggest_server_args  # noqa: F401
 from .profile_memory import remembered_config as _remembered_config
 from .profile_memory import restore_enabled as _restore_enabled
-from .scenario import load_scenario, replay_scenario, step_summary
+from .scenario import (
+    extract_stable_assertions,
+    load_scenario_document,
+    replay_scenario,
+    step_summary,
+)
 from .serial_comm import SerialChannelManager
 from .server_metadata import render_server_instructions
 from .session_journal import SessionJournal
@@ -474,26 +479,30 @@ def _build_tool_catalogs() -> list[Tool]:
         # (export_debug_report moved to tools/fault_tools.py)
         Tool(
             name="run_scenario",
-            description="Replays a declarative scenario — a list of {tool, args} steps — "
+            description="Replays a declarative scenario — a list of {tool, args[, expect, save, always_run]} steps — "
                         "deterministically and returns a per-step pass/fail report. Provide inline "
-                        "'steps' or a 'path' to a JSON scenario file. The minimal-step way to "
-                        "re-run a complex bug repro.",
+                        "'steps' or a 'path' to a YAML/JSON scenario file (e.g. exported via "
+                        "session(action=get, view=scenario)).",
             inputSchema={
                 "type": "object",
                 "properties": {
                     "steps": {
                         "type": "array",
-                        "description": "Ordered steps, each {tool, args}.",
+                        "description": "Ordered steps, each {tool, args, expect?, save?, always_run?}.",
                         "items": {
                             "type": "object",
                             "properties": {
                                 "tool": {"type": "string"},
-                                "args": {"type": "object"}
+                                "args": {"type": "object"},
+                                "expect": {"type": "object"},
+                                "save": {"type": "object"},
+                                "always_run": {"type": "boolean"}
                             },
                             "required": ["tool"]
                         }
                     },
-                    "path": {"type": "string", "description": "Path to a JSON scenario file (alternative to inline steps)."},
+                    "path": {"type": "string", "description": "Path to a YAML or JSON scenario file (alternative to inline steps)."},
+                    "variables": {"type": "object", "description": "Optional ${VAR} substitution map merged with scenario variables."},
                     "stop_on_failure": {"type": "boolean", "description": "Stop at the first failing step (default true)."}
                 }
             }
@@ -706,9 +715,9 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
 
     if name == "call":
         inner = arguments.get("tool")
-        if inner in (None, "call", "batch", "batch_read", "run_scenario"):
+        if inner in (None, "call", "call_read", "batch", "batch_read"):
             return call_tool_result([content_error(
-                "call needs a 'tool' name (not call/batch/batch_read/run_scenario).", code="invalid_call")])
+                "call needs a 'tool' name (not call/call_read/batch/batch_read).", code="invalid_call")])
         return await handle_call_tool(inner, _with_forwarded_session(arguments, arguments.get("args", {})))
 
     if name == "call_read":
@@ -774,6 +783,7 @@ async def handle_call_tool(name: str, arguments: dict | None) -> CallToolResult:
                 summary=step_summary(payload),
                 error=err_obj,
                 duration_ms=duration_ms,
+                snapshot=extract_stable_assertions(name, arguments, payload) if ok else None,
             )
             flight_recorder.record(
                 run_id=session_journal.run_id,
@@ -953,15 +963,30 @@ async def _run_batch(arguments: dict, *, read_only: bool = False) -> list[TextCo
 
 async def _run_scenario(arguments: dict) -> list[TextContent]:
     steps = arguments.get("steps")
+    file_vars: dict[str, Any] = {}
     if not steps and arguments.get("path"):
-        steps = load_scenario(arguments["path"])
+        doc = load_scenario_document(arguments["path"])
+        steps = doc.get("steps")
+        if isinstance(doc.get("variables"), dict):
+            file_vars = dict(doc["variables"])
     if not steps:
         return [content_error("run_scenario needs 'steps' or a 'path' to a scenario file.", code="invalid_scenario")]
 
-    async def run_step(tool, args):
-        return json.loads((await handle_call_tool(tool, _with_forwarded_session(arguments, args)))[0].text)
+    merged_vars = {**file_vars, **(arguments.get("variables") or {})}
 
-    report = await replay_scenario(steps, run_step, stop_on_failure=arguments.get("stop_on_failure", True))
+    async def run_step(tool, args):
+        if tool == "run_scenario":
+            return {"ok": False, "error": {"code": "invalid_scenario", "message": "Nested run_scenario steps are not allowed."}}
+        res = await handle_call_tool(tool, _with_forwarded_session(arguments, args))
+        content = res.content if hasattr(res, "content") else res
+        return json.loads(content[0].text)
+
+    report = await replay_scenario(
+        steps,
+        run_step,
+        stop_on_failure=arguments.get("stop_on_failure", True),
+        variables=merged_vars or None,
+    )
     if not report.get("ok"):
         # The same contract as batch: the envelope is what a caller reliably
         # checks, so a replay whose steps failed must not read as a pass.
