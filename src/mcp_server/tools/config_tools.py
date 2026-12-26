@@ -50,6 +50,10 @@ from .registry import register
                     "{kind, project, build_dir, directory, preset, target, config, uv4_path, command, cwd, elf_path}."
                 ),
             },
+            "low_power_debug": {
+                "type": "boolean",
+                "description": "Auto-enable DBGMCU_CR low-power SWD keep-alive on start/reset.",
+            },
             "notes": {"type": "string"},
             "merge": {
                 "type": "boolean",

@@ -140,7 +140,9 @@ _RULES: list[tuple] = [
         "code": "target_unresponsive",
         "retryable": False,
         "suggested_next_actions": ["halt_execution", "check_session_health"],
-        "hint": "The target may be running (reads require a halted core) or the probe is wedged.",
+        "hint": "The target may be running (reads require a halted core), wedged, or in WFI/Sleep/Stop/Standby "
+                "without DBGMCU_CR keep-alive — if low-power firmware dropped SWD, reconnect with "
+                "connect_under_reset and enable target_config(action=freeze, peripherals=['low_power']).",
     }),
     (("gdb is not running", "no gdb", "not connected"), {
         "code": "no_session",
@@ -153,7 +155,9 @@ _RULES: list[tuple] = [
         "code": "connection_lost",
         "retryable": True,
         "suggested_next_actions": ["check_session_health", "start_debug_session"],
-        "hint": "The link to the GDB server dropped.",
+        "hint": "The link to the GDB server dropped (also common when firmware enters WFI/Stop/Standby "
+                "without DBGMCU_CR keep-alive; reconnect under reset and enable "
+                "target_config(action=freeze, peripherals=['low_power'])).",
     }),
     (("open failed", "libusb_error_busy", "resource busy", "device or resource busy",
       "already in use", "cannot claim interface"), {

@@ -301,9 +301,10 @@ def _run_self_check(memory, *, profile_mcu=None, arguments=None):
 
 
 def test_self_check_tool_reads_h7_idcode_from_profile_mcu():
-    payload, seen = _run_self_check(H750_MEMORY, profile_mcu="STM32H750")
+    memory = {**H750_MEMORY, 0x5C001004: 0x0}
+    payload, seen = _run_self_check(memory, profile_mcu="STM32H750")
 
-    assert seen == [0xE000ED00, 0x5C001000]
+    assert seen == [0xE000ED00, 0x5C001000, 0x5C001004]
     assert payload["ok"] is True
     data = payload["data"]
     assert data["ok"] is True
@@ -311,18 +312,23 @@ def test_self_check_tool_reads_h7_idcode_from_profile_mcu():
     assert data["core"] == "Cortex-M7"
     assert data["dbgmcu_idcode"] == "0x20036450"
     assert data["dbgmcu_idcode_address"] == "0x5c001000"
+    assert data["low_power_debug"]["enabled"] is False
+    assert data["low_power_debug"]["address"] == "0x5c001004"
 
 
 def test_self_check_expected_family_overrides_profile_mcu():
     # Profile says F4 (legacy base) but the call names the H7 on the wire.
+    memory = {**H750_MEMORY, 0x5C001004: 0x7}
     payload, seen = _run_self_check(
-        H750_MEMORY,
+        memory,
         profile_mcu="STM32F407",
         arguments={"expected_family": "STM32H750", "halt": False},
     )
-    assert seen == [0xE000ED00, 0x5C001000]
+    assert seen == [0xE000ED00, 0x5C001000, 0x5C001004]
     assert payload["data"]["device"] == "STM32H74x/75x"
     assert payload["data"]["ok"] is True
+    assert payload["data"]["low_power_debug"]["enabled"] is True
+    assert payload["data"]["low_power_debug"]["all_enabled"] is True
 
 
 @pytest.mark.parametrize(
@@ -338,10 +344,10 @@ def test_self_check_expected_family_overrides_profile_mcu():
     ],
 )
 def test_self_check_tool_reads_the_family_base(family, cpuid, idcode_address, idcode, device):
-    memory = {0xE000ED00: cpuid, idcode_address: idcode}
+    memory = {0xE000ED00: cpuid, idcode_address: idcode, idcode_address + 0x04: 0x0}
     payload, seen = _run_self_check(memory, arguments={"expected_family": family, "halt": False})
 
-    assert seen == [0xE000ED00, idcode_address]
+    assert seen[:2] == [0xE000ED00, idcode_address]
     assert payload["data"]["ok"] is True
     assert payload["data"]["device"] == device
     assert payload["data"]["dbgmcu_idcode_address"] == f"0x{idcode_address:08x}"

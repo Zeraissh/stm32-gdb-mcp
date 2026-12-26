@@ -24,6 +24,7 @@ TOP_LEVEL_FIELDS = {
     "hil",
     "hub",
     "build",
+    "low_power_debug",
     "notes",
 }
 
@@ -104,6 +105,8 @@ def validate_debug_config(config: dict) -> dict:
     _validate_hil(config.get("hil"), errors)
     _validate_hub(config.get("hub"), errors)
     _validate_build(config.get("build"), errors)
+    if config.get("low_power_debug") is not None and not isinstance(config.get("low_power_debug"), bool):
+        errors.append("low_power_debug must be a boolean")
 
     return {
         "valid": not errors,

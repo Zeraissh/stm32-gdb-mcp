@@ -2,6 +2,7 @@
 
 from mcp.types import TextContent, Tool
 
+from ..debug_freeze import apply_low_power_keepalive
 from ..reset_strategy import resolve_reset_command
 from ..stop_event import was_already_halted, was_already_running
 from ..tool_response import content_error, content_success
@@ -167,12 +168,16 @@ def reset_target(ctx: ToolContext, arguments: dict) -> list[TextContent]:
                 "reset vector, start the server with server_args containing "
                 "-c \"reset_config srst_only srst_nogate connect_assert_srst\"."
             )
+            if profile.get("low_power_debug"):
+                data["low_power_debug"] = apply_low_power_keepalive(profile.get("mcu"), ctx.gdb_client)
         else:
             resp = None
             data["message"] = "Target power-cycled (power-on reset) and left running"
         return [content_success(data, raw_response=resp)]
 
     resp = ctx.gdb_client.reset_halt(command=resolved["command"])
+    if halt and profile.get("low_power_debug"):
+        data["low_power_debug"] = apply_low_power_keepalive(profile.get("mcu"), ctx.gdb_client)
     return [content_success(data, raw_response=resp)]
 
 
