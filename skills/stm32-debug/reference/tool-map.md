@@ -70,7 +70,7 @@ schema with `tool_help`.
 
 - `read_registers(what=cycle)`: DWT cycle counter / DWT 周期计数器
 - `sample_pc`: non-intrusive symbolized PC histogram over SWD / 基于 SWD 的非侵入式符号化 PC 直方图
-- `target_config(action=freeze|set_speed)`
+- `target_config(action=freeze|set_speed)`: pass `peripherals=["low_power", "iwdg"]` to freeze watchdogs and keep SWD alive through WFI/Sleep/Stop/Standby / 传 `peripherals=["low_power", "iwdg"]` 可同时冻结看门狗并开启低功耗 SWD 保活
 
 ## Hypothesis and verification / 假设与验证
 

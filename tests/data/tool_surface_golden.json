@@ -2177,7 +2177,7 @@
       "type": "string"
      },
      "peripherals": {
-      "description": "Peripherals to freeze, e.g. ['iwdg', 'wwdg', 'rtc', 'tim2'].",
+      "description": "Targets to configure, e.g. ['low_power', 'iwdg', 'wwdg', 'rtc', 'tim2'].",
       "items": {
        "type": "string"
       },
@@ -2988,6 +2988,10 @@
      "hub": {
       "description": "Programmable USB hub binding: {port, serial, channel, map, power_cycle, guard}. channel is 1-based and selects which port this session's board sits on.",
       "type": "object"
+     },
+     "low_power_debug": {
+      "description": "Auto-enable DBGMCU_CR low-power SWD keep-alive on start/reset.",
+      "type": "boolean"
      },
      "mcu": {
       "type": "string"

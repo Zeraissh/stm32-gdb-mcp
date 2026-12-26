@@ -3,6 +3,7 @@
 from mcp.types import TextContent, Tool
 
 from .. import gdb_manager as gdb_manager_module
+from ..debug_freeze import apply_low_power_keepalive, inspect_low_power_debug
 from ..debug_session import teardown_debug_session
 from ..error_taxonomy import classify_error, refine_target_unreachable
 from ..reliability import retry_call
@@ -395,6 +396,10 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     }
     if discovered:
         data["auto_discovered"] = discovered
+    if ctx.debug_profile.get().get("low_power_debug"):
+        data["low_power_debug"] = apply_low_power_keepalive(
+            ctx.debug_profile.get().get("mcu"), ctx.gdb_client,
+        )
     if adopted:
         # Never let this pass silently: the server we attached to was configured by
         # someone else and may be pointed at a different board, so the requested
@@ -480,6 +485,17 @@ def self_check(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     result = evaluate_self_check(
         cpuid, dbgmcu_idcode, expected_family=expected, idcode_address=idcode_address,
     )
+    if dbgmcu_idcode != 0:
+        # Advisory DBGMCU_CR low-power keep-alive probe on real hardware (skip
+        # when IDCODE is 0, e.g. Renode or DBGMCU-gated chips). Never fails ok.
+        try:
+            lp = inspect_low_power_debug(
+                expected or result.get("device"), ctx.gdb_client.read_word,
+            )
+            if lp is not None:
+                result["low_power_debug"] = lp
+        except Exception:  # noqa: BLE001 - advisory probe must never break self_check
+            pass
     result["halted_for_check"] = halted
     # self_check is the mandated first call after connecting, so this is the one
     # place the running build's identity reaches the transcript unprompted --

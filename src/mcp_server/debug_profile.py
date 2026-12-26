@@ -17,6 +17,7 @@ class DebugProfileStore:
         "hil",
         "hub",
         "build",
+        "low_power_debug",
         "notes",
     }
 

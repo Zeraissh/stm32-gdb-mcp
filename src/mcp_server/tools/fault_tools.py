@@ -38,16 +38,17 @@ def diagnose_fault(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 
 @register(Tool(
     name="configure_debug_freeze",
-    description="Freezes peripherals (IWDG, WWDG, RTC, timers) while the core is halted via "
-                "the DBGMCU freeze registers, so the watchdog cannot reset the target out "
-                "from under the debugger. Family is taken from the debug profile MCU if omitted.",
+    description="Freezes peripherals (IWDG, WWDG, RTC, timers) while halted and/or enables "
+                "DBGMCU_CR low-power SWD keep-alive ('low_power', 'sleep', 'stop', 'standby') "
+                "so watchdogs and WFI/Sleep/Stop/Standby cannot drop the debugger. Family defaults "
+                "to the debug profile MCU.",
     inputSchema={
         "type": "object",
         "properties": {
             "peripherals": {
                 "type": "array",
                 "items": {"type": "string"},
-                "description": "Peripherals to freeze, e.g. ['iwdg', 'wwdg', 'rtc', 'tim2']."
+                "description": "Targets to configure, e.g. ['low_power', 'iwdg', 'wwdg', 'rtc', 'tim2']."
             },
             "family": {"type": "string", "description": f"STM32 family or part number. Known: {supported_families()}."},
             "apply": {"type": "boolean", "description": "If false, only return the planned register writes (default true)."}
