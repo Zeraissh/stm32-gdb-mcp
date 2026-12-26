@@ -32,7 +32,7 @@ H = _load_harness()
 def test_all_checked_in_scenarios_validate():
     scenarios = H.discover_scenarios()
     names = [s["name"] for s in scenarios]
-    assert len(names) >= 7
+    assert len(names) >= 8
     for expected in (
         "bringup_capture_state",
         "fault_triage_divbyzero",
@@ -41,6 +41,7 @@ def test_all_checked_in_scenarios_validate():
         "uart_serial_exchange",
         "freertos_and_undef_fault",
         "multi_node_parallel_batch",
+        "session_to_scenario_roundtrip",
     ):
         assert expected in names
 

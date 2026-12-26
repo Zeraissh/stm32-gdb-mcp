@@ -17,7 +17,7 @@ class SessionJournal:
         self._seq = itertools.count(1)
         self.entries = []
 
-    def record(self, tool, arguments, ok, summary=None, error=None, duration_ms=None):
+    def record(self, tool, arguments, ok, summary=None, error=None, duration_ms=None, snapshot=None):
         entry = {
             "seq": next(self._seq),
             "ts": time.time(),
@@ -29,6 +29,8 @@ class SessionJournal:
             "error": error,
             "duration_ms": duration_ms,
         }
+        if snapshot:
+            entry["snapshot"] = snapshot
         self.entries.append(entry)
         return entry
 

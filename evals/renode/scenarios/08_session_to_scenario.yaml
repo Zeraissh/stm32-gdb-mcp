@@ -1,0 +1,96 @@
+name: session_to_scenario_roundtrip
+description: >-
+  End-to-end closed loop for Issue #104: run a live debugging sequence against
+  Renode, crystallize the session journal into a YAML regression scenario with
+  auto-generated conservative assertions via session(action=get, view=scenario),
+  stop the session, and deterministically replay the exported YAML via
+  run_scenario.
+simulator: renode
+firmware: stm32l151_faultdemo
+steps:
+  - name: profile (mcu + elf)
+    tool: debug_profile
+    args: {action: set, mcu: "${MCU}", elf_path: "${ELF}"}
+    expect: {ok: true}
+
+  - name: session start (remote)
+    tool: session
+    args: {action: start, server_type: remote, server_args: ["localhost:${GDB_PORT}"]}
+    expect:
+      ok: true
+      paths:
+        data.server_type: remote
+        data.symbols_loaded: true
+
+  - name: self_check
+    tool: self_check
+    args: {}
+    expect:
+      ok: true
+      paths:
+        data.core: Cortex-M3
+
+  - name: capture_state at reset vector
+    tool: capture_state
+    args: {}
+    expect:
+      ok: true
+      core_state: halted
+
+  - name: call_read allows in-memory scenario view
+    tool: call_read
+    args: {tool: session, args: {action: get, view: scenario, name: "smoke_preview"}}
+    expect:
+      ok: true
+      paths:
+        data.step_count: {gte: 4}
+        data.scenario.name: smoke_preview
+
+  - name: call_read refuses scenario export to disk
+    tool: call_read
+    args:
+      tool: session
+      args:
+        action: get
+        view: scenario
+        output_path: "${OUT_DIR}/blocked.yaml"
+    expect:
+      ok: false
+      error_code: not_read_only
+
+  - name: export session journal to YAML scenario
+    tool: session
+    args:
+      action: get
+      view: scenario
+      name: "renode_roundtrip"
+      output_path: "${OUT_DIR}/exported_roundtrip.yaml"
+    expect:
+      ok: true
+      paths:
+        data.step_count: {gte: 4}
+        data.path: {contains: "exported_roundtrip.yaml"}
+        data.scenario.steps: {any: {tool: self_check}}
+
+  - name: stop initial session before replay
+    tool: session
+    args: {action: stop}
+    expect: {ok: true}
+
+  - name: replay exported YAML via run_scenario
+    tool: call
+    args:
+      tool: run_scenario
+      args:
+        path: "${OUT_DIR}/exported_roundtrip.yaml"
+    expect:
+      ok: true
+      paths:
+        data.ok: true
+        data.passed: {gte: 4}
+
+  - name: session stop
+    tool: session
+    args: {action: stop}
+    expect: {ok: true}
+    always_run: true

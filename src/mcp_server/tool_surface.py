@@ -82,7 +82,7 @@ MERGED = {
          "clear_journal": "clear_session_journal"},
         "Debug session lifecycle and inspection. Use detect_probe before action=start and self_check right after; prefer flash_and_run for one-call bring-up.",
         "action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location]) | "
-        "stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit]) | list | "
+        "stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit,output_path,name]) | list | "
         "close(session_id[,stop_adopted]) | clear_journal."),
     "execution": ("action",
         {"continue": "continue_execution", "halt": "halt_execution", "run_and_wait": "run_and_wait",
@@ -521,6 +521,8 @@ READ_ONLY_ARG_GUARDS = {
     "sample_pc": lambda args: args.get("enable") is False,
     # serial_read is pure inspection unless clear=true drops buffered frames.
     "serial_read": lambda args: not args.get("clear"),
+    # get_session is pure inspection unless output_path writes a scenario file.
+    "get_session": lambda args: not args.get("output_path"),
 }
 
 
@@ -566,6 +568,11 @@ def read_only_arg_hint(name: object, args: object = None) -> str | None:
         return (
             "'serial_read' clears the frame buffer when clear=true; omit clear (or pass clear=false) "
             "to keep it prompt-free, or use call(tool='serial', args={'action': 'read', 'clear': true})."
+        )
+    if name == "get_session":
+        return (
+            "'get_session' writes a file when output_path is set; omit output_path to keep it "
+            "prompt-free, or call session(action='get', view='scenario', output_path=...) directly."
         )
     return (f"'{name}' writes DEMCR (and halts a running core to do it) unless "
             f"enable=false; call it with enable=false to keep it prompt-free, or use "

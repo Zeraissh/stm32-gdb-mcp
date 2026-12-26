@@ -48,7 +48,7 @@ uvx stm32-gdb-mcp          # 任意 MCP 客户端：command "uvx", args ["stm32-
 | **故障诊断** | `reconstruct_fault_context`（故障 PC → 源码行 + RCC 复位原因 + NVIC/SysTick）、`diagnose_fault`、`analyze_stack` |
 | **实时系统** | `read_freertos(what=detect\|current_task\|tasks\|task_lists\|queue\|mutex\|heap)`、`snapshot(scope=rtos)` |
 | **观测与串口** | `logging(channel=rtt\|swo\|uart)`、`serial(action=ports\|open\|close\|exchange\|send\|read)`、`setup_swo`、`sample_pc` |
-| **批处理与回放** | `batch`、`batch_read`（免确认只读批量，支持 `parallel=true` 跨会话并发）、`call`、`call_read`、`run_scenario` |
+| **批处理与回放** | `batch`、`batch_read`（免确认只读批量，支持 `parallel=true` 跨会话并发）、`call`、`call_read`、`session(action=get, view=scenario)` + `run_scenario` / `stm32-gdb-mcp-replay` |
 | **多板卡与 Hub** | 任意工具传 `session="name"`；`hub(action=describe\|power\|data\|cycle\|measure\|discover\|dashboard)` |
 | **Resources 与 Prompts** | 只读 MCP Resources（`stm32://session/state`、`stm32://project/profile`、`stm32://flight/digest`）与常用 Prompts（`diagnose-hardfault`、`bringup-board`、`review-friction`） |
 

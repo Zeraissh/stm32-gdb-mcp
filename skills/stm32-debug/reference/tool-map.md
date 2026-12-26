@@ -116,8 +116,10 @@ must be preserved or capture rate guaranteed.
 
 ## Determinism and observability / 可复现性与可观测性
 
+- `session(action=get, view=scenario[, output_path, name])`: crystallize the current session journal into a denoised YAML/JSON regression scenario with conservative `expect` assertions / 将当前调试会话一键去噪导出为带保守断言的 YAML/JSON 回归用例
 - `run_scenario`, `batch(steps=..., parallel=true|false)`, `batch_read(steps=...)` (prompt-free
   read-only batching / 免审批弹窗的只读批量调用)
+- Shell: `stm32-gdb-mcp-replay <scenario.yaml|dir> [--var K=V] [--junit out.xml]` for unattended CI / production-line replay / 无人值守 CI 与产线回放 CLI
 - `session(action=get, view=journal|timeline|metrics)`, `session(action=clear_journal)`
 - `export_debug_report`, `get_result`
 - `tool_help(name=...|query=...)`, `mcp_info`, `call(tool=..., args=...)`, `call_read(tool=..., args=...)`
