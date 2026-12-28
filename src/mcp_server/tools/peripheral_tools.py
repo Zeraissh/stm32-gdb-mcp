@@ -4,6 +4,7 @@ from mcp.types import TextContent, Tool
 
 from ..gdb_decode import decode_memory_bytes
 from ..mi_guard import find_mi_error
+from ..peripheral_read import clock_gating_hint, read_registers_coalesced
 from ..svd_discovery import discover_svd
 from ..tool_response import content_error, content_success
 from ._helpers import core_state
@@ -157,6 +158,88 @@ def load_svd(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     })]
 
 
+def _single_read_error(periph: str, reg: str, addr: int, gdb_err: str, resp) -> list[TextContent]:
+    hint = clock_gating_hint([periph], [gdb_err])
+    message = f"GDB could not read {periph}.{reg} at {hex(addr)}: {gdb_err}"
+    next_actions = ["halt_execution", "self_check"]
+    data = None
+    if hint is not None:
+        message = f"{message}. {hint['message']}"
+        next_actions = list(hint["suggested_next_actions"])
+        data = {"diagnosis": hint}
+    return [content_error(
+        message,
+        code="gdb_error",
+        data=data,
+        raw_response=resp,
+        suggested_next_actions=next_actions,
+    )]
+
+
+def _format_batch_response(
+    ctx: ToolContext,
+    arguments: dict,
+    batch: dict,
+    skipped: list[dict],
+    *,
+    verb: str,
+    include_core_state: bool,
+) -> list[TextContent]:
+    registers = batch["registers"]
+    stats = batch["read_stats"]
+    hint = batch["clock_gating_hint"]
+    state = core_state(ctx.gdb_client) if include_core_state else None
+
+    data: dict = {
+        "count": len(registers),
+        "registers": registers,
+        "read_stats": stats,
+    }
+    if arguments.get("peripheral"):
+        data["peripheral"] = arguments["peripheral"]
+    if skipped:
+        data["skipped"] = skipped
+
+    if batch["all_unreadable"]:
+        data["readable_count"] = 0
+        data["unreadable_count"] = batch["unreadable_count"]
+        target_label = arguments.get("peripheral") or f"{len(registers)} peripheral register(s)"
+        message = f"All {len(registers)} register read(s) failed for {target_label}"
+        next_actions = ["halt_execution", "self_check"]
+        if hint is not None:
+            data["diagnosis"] = hint
+            message = f"{message}. {hint['message']}"
+            next_actions = list(hint["suggested_next_actions"])
+        return [content_error(
+            message,
+            code="gdb_error",
+            data=data,
+            suggested_next_actions=next_actions,
+            core_state=state,
+        )]
+
+    if batch["partial"]:
+        data["partial"] = True
+        data["readable_count"] = batch["readable_count"]
+        data["unreadable_count"] = batch["unreadable_count"]
+        data["message"] = (
+            f"{verb} {batch['readable_count']} of {len(registers)} peripheral register(s) "
+            f"({batch['unreadable_count']} unreadable)"
+        )
+        next_actions = []
+        if hint is not None:
+            data["diagnosis"] = hint
+            next_actions = list(hint["suggested_next_actions"])
+        return [content_success(
+            data,
+            suggested_next_actions=next_actions or None,
+            core_state=state,
+        )]
+
+    data["message"] = f"{verb} {len(registers)} peripheral register(s)"
+    return [content_success(data, core_state=state)]
+
+
 @register(Tool(
     name="read_peripheral_register",
     description=(
@@ -196,12 +279,7 @@ def read_peripheral_register(ctx: ToolContext, arguments: dict) -> list[TextCont
         resp = ctx.gdb_client.read_memory(hex(addr), byte_len)
         gdb_err = find_mi_error(resp)
         if gdb_err:
-            return [content_error(
-                f"GDB could not read {periph}.{reg} at {hex(addr)}: {gdb_err}",
-                code="gdb_error",
-                raw_response=resp,
-                suggested_next_actions=["halt_execution", "self_check"],
-            )]
+            return _single_read_error(periph, reg, addr, gdb_err, resp)
         payload = {
             "message": "Peripheral register read",
             "peripheral": periph,
@@ -217,41 +295,15 @@ def read_peripheral_register(ctx: ToolContext, arguments: dict) -> list[TextCont
             core_state=core_state(ctx.gdb_client),
         )]
 
-    items: list[dict] = []
-    for periph, reg in targets:
-        meta = ctx.svd_parser.get_register(periph, reg)
-        addr = meta["address_int"]
-        width_bits = meta.get("size", 32)
-        byte_len = max(1, width_bits // 8)
-        resp = ctx.gdb_client.read_memory(hex(addr), byte_len)
-        gdb_err = find_mi_error(resp)
-        if gdb_err:
-            return [content_error(
-                f"GDB could not read {periph}.{reg} at {hex(addr)}: {gdb_err}",
-                code="gdb_error",
-                raw_response=resp,
-                suggested_next_actions=["halt_execution", "self_check"],
-            )]
-        entry: dict = {
-            "peripheral": periph,
-            "register": reg,
-            "address": hex(addr),
-        }
-        word = _extract_word(ctx.gdb_client, resp, width_bits)
-        if word is not None:
-            entry["value"] = f"0x{word:0{byte_len * 2}x}"
-        items.append(entry)
-
-    data: dict = {
-        "message": f"Read {len(items)} peripheral register(s)",
-        "count": len(items),
-        "registers": items,
-    }
-    if arguments.get("peripheral"):
-        data["peripheral"] = arguments["peripheral"]
-    if skipped:
-        data["skipped"] = skipped
-    return [content_success(data, core_state=core_state(ctx.gdb_client))]
+    batch = read_registers_coalesced(
+        ctx.gdb_client,
+        ctx.svd_parser,
+        targets,
+        decode_fields=False,
+    )
+    return _format_batch_response(
+        ctx, arguments, batch, skipped, verb="Read", include_core_state=True,
+    )
 
 
 @register(Tool(
@@ -289,39 +341,18 @@ def decode_peripheral_register(ctx: ToolContext, arguments: dict) -> list[TextCo
         resp = ctx.gdb_client.read_typed_memory(hex(register["address_int"]), width_bits=register["size"], count=1)
         gdb_err = find_mi_error(resp)
         if gdb_err:
-            return [content_error(
-                f"GDB could not read {periph}.{reg} at {hex(register['address_int'])}: {gdb_err}",
-                code="gdb_error",
-                raw_response=resp,
-                suggested_next_actions=["halt_execution", "self_check"],
-            )]
+            return _single_read_error(periph, reg, register["address_int"], gdb_err, resp)
         value = _extract_word(ctx.gdb_client, resp, register["size"]) or 0
         decoded = ctx.svd_parser.decode_register_value(periph, reg, value)
         decoded["raw_response"] = resp
         return [content_success(decoded, raw_response=resp)]
 
-    decoded_list: list[dict] = []
-    for periph, reg in targets:
-        register = ctx.svd_parser.get_register(periph, reg)
-        resp = ctx.gdb_client.read_typed_memory(hex(register["address_int"]), width_bits=register["size"], count=1)
-        gdb_err = find_mi_error(resp)
-        if gdb_err:
-            return [content_error(
-                f"GDB could not read {periph}.{reg} at {hex(register['address_int'])}: {gdb_err}",
-                code="gdb_error",
-                raw_response=resp,
-                suggested_next_actions=["halt_execution", "self_check"],
-            )]
-        value = _extract_word(ctx.gdb_client, resp, register["size"]) or 0
-        decoded_list.append(ctx.svd_parser.decode_register_value(periph, reg, value))
-
-    data = {
-        "message": f"Decoded {len(decoded_list)} peripheral register(s)",
-        "count": len(decoded_list),
-        "registers": decoded_list,
-    }
-    if arguments.get("peripheral"):
-        data["peripheral"] = arguments["peripheral"]
-    if skipped:
-        data["skipped"] = skipped
-    return [content_success(data)]
+    batch = read_registers_coalesced(
+        ctx.gdb_client,
+        ctx.svd_parser,
+        targets,
+        decode_fields=True,
+    )
+    return _format_batch_response(
+        ctx, arguments, batch, skipped, verb="Decoded", include_core_state=False,
+    )
