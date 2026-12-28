@@ -137,6 +137,46 @@ def decode_breakpoints(records) -> list:
     return out
 
 
+def decode_breakpoint_insert(records) -> dict | None:
+    """Extract the created breakpoint metadata from ``-break-insert`` MI records.
+
+    GDB responds to ``-break-insert`` with ``^done,bkpt={number="1",addr="0x...",
+    func="main",file="main.c",line="42",original-location="main.c:42",...}``.
+    Returns None when no ``bkpt`` payload is present (e.g. minimal test doubles).
+    """
+    bkpt = _find_payload_value(records, "bkpt")
+    if isinstance(bkpt, list):
+        bkpt = next((item for item in bkpt if isinstance(item, dict)), None)
+    if not isinstance(bkpt, dict):
+        return None
+
+    number = bkpt.get("number")
+    addr = bkpt.get("addr")
+    func = bkpt.get("func")
+    file = bkpt.get("file") or bkpt.get("fullname")
+    line = _coerce_int(bkpt.get("line")) if bkpt.get("line") is not None else None
+    enabled = bkpt.get("enabled")
+
+    resolved_location = None
+    if file and line is not None:
+        resolved_location = f"{file}:{line}"
+    elif func:
+        resolved_location = str(func)
+    elif addr:
+        resolved_location = str(addr)
+
+    return {
+        "number": str(number) if number is not None else None,
+        "addr": addr,
+        "func": func,
+        "file": file,
+        "line": line,
+        "original_location": bkpt.get("original-location"),
+        "enabled": (enabled == "y") if enabled is not None else None,
+        "resolved_location": resolved_location,
+    }
+
+
 def decode_variables(records) -> dict:
     """Return a ``{name: value}`` map of frame locals/arguments."""
     variables = _find_payload_value(records, "variables") or []

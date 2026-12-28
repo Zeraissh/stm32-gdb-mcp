@@ -4,7 +4,14 @@ from mcp.types import TextContent, Tool
 
 from ..debug_freeze import apply_low_power_keepalive
 from ..reset_strategy import resolve_reset_command
-from ..stop_event import was_already_halted, was_already_running
+from ..stop_event import (
+    format_frame_location,
+    is_fault_stop,
+    location_matches_frame,
+    parse_stop_event,
+    was_already_halted,
+    was_already_running,
+)
 from ..tool_response import content_error, content_success
 from ._helpers import core_state, recover_current_session, resolve_hub_binding
 from .context import ToolContext
@@ -381,16 +388,33 @@ def wait_for_stop(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     return [content_success(event, raw_response=raw, suggested_next_actions=next_actions)]
 
 
+def _compact_stop(event: dict) -> dict:
+    """Stop event summary without the verbose raw MI payload."""
+    return {
+        "stopped": bool(event.get("stopped")),
+        "reason": event.get("reason"),
+        "signal": event.get("signal"),
+        "breakpoint_id": event.get("breakpoint_id"),
+        "frame": event.get("frame"),
+    }
+
+
+def _fault_next_actions() -> list[str]:
+    return ["reconstruct_fault_context", "diagnose_fault", "read_call_stack"]
+
+
 @register(Tool(
     name="step",
-    description="Single-steps the target: kind='over' (over the line), 'into' (into calls), "
-                "'out' (run until the function returns), or 'instruction' (one machine "
-                "instruction; set over=true to step over a call).",
+    description="Single-steps the target and returns the resulting stop frame (func/file/line/addr) "
+                "plus automatic fault detection: kind='over' (over the line), 'into' (into calls), "
+                "'out' (run until the function returns), or 'instruction' (one machine instruction; "
+                "set over=true to step over a call). Set locals=true to also capture top-frame locals.",
     inputSchema={
         "type": "object",
         "properties": {
             "kind": {"type": "string", "enum": ["over", "into", "out", "instruction"], "description": "Step kind (default 'over')."},
-            "over": {"type": "boolean", "description": "For kind='instruction', step over a called function."}
+            "over": {"type": "boolean", "description": "For kind='instruction', step over a called function."},
+            "locals": {"type": "boolean", "description": "Also return innermost-frame local variables after stepping (default false)."},
         }
     }
 ))
@@ -406,12 +430,47 @@ def step(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         resp = ctx.gdb_client.step_instruction(over=arguments.get("over", False))
     else:
         raise ValueError(f"Unknown step kind '{kind}'. Use over, into, out, or instruction.")
-    return [content_success({"message": f"Stepped ({kind})", "kind": kind}, raw_response=resp)]
+
+    event = parse_stop_event(resp)
+    data: dict = {"message": f"Stepped ({kind})", "kind": kind}
+    next_actions: list[str] | None = None
+
+    if event["stopped"]:
+        data["stop"] = _compact_stop(event)
+        loc = format_frame_location(event.get("frame"))
+        if loc:
+            data["location"] = loc
+        fault = is_fault_stop(event)
+        if fault:
+            data["fault_detected"] = True
+            where = f" at {loc}" if loc else ""
+            sig = f" ({event['signal']})" if event.get("signal") else ""
+            data["message"] = f"Stepped ({kind}) — fault detected{sig}{where}"
+            next_actions = _fault_next_actions()
+        else:
+            if loc:
+                data["message"] = f"Stepped ({kind}) to {loc}"
+            next_actions = _stop_event_next_actions(event)
+
+        if arguments.get("locals"):
+            try:
+                data["locals"] = ctx.gdb_client.read_frame_variables_decoded(0)
+            except Exception:  # noqa: BLE001 - best-effort enrichment
+                pass
+
+    return [content_success(
+        data,
+        raw_response=resp,
+        suggested_next_actions=next_actions,
+        core_state=core_state(ctx.gdb_client) or ("halted" if event["stopped"] else None),
+    )]
 
 
 @register(Tool(
     name="run_to_line",
-    description="Runs until a given location is reached (function, 'file.c:42', or '*0xADDR').",
+    description="Runs until a given location is reached (function, 'file.c:42', or '*0xADDR'), "
+                "returning the actual stop frame, whether the target location was truly reached, "
+                "and automatic fault detection if execution derailed early.",
     inputSchema={
         "type": "object",
         "properties": {
@@ -421,8 +480,41 @@ def step(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     }
 ))
 def run_to_line(ctx: ToolContext, arguments: dict) -> list[TextContent]:
-    resp = ctx.gdb_client.run_to_line(arguments["location"])
+    target = arguments["location"]
+    resp = ctx.gdb_client.run_to_line(target)
+    event = parse_stop_event(resp)
+    data: dict = {"message": "Ran to location", "location": target}
+    next_actions: list[str] | None = None
+
+    if event["stopped"]:
+        data["stop"] = _compact_stop(event)
+        frame = event.get("frame")
+        actual = format_frame_location(frame)
+        if actual:
+            data["actual_location"] = actual
+        fault = is_fault_stop(event)
+        matched = location_matches_frame(target, frame)
+        reached = (not fault) and matched
+        data["reached"] = reached
+        if fault:
+            data["fault_detected"] = True
+            where = f" at {actual}" if actual else ""
+            sig = f" ({event['signal']})" if event.get("signal") else ""
+            data["message"] = f"Stopped before reaching {target} — fault detected{sig}{where}"
+            next_actions = _fault_next_actions()
+        elif not reached:
+            reason = event.get("reason") or "stopped"
+            where = f" at {actual}" if actual else ""
+            data["message"] = f"Stopped before reaching {target} ({reason}{where})"
+            next_actions = _stop_event_next_actions(event)
+        else:
+            if actual:
+                data["message"] = f"Ran to {actual}"
+            next_actions = _stop_event_next_actions(event)
+
     return [content_success(
-        {"message": "Ran to location", "location": arguments["location"]},
+        data,
         raw_response=resp,
+        suggested_next_actions=next_actions,
+        core_state=core_state(ctx.gdb_client) or ("halted" if event["stopped"] else None),
     )]

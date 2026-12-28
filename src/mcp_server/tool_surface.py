@@ -90,7 +90,7 @@ MERGED = {
          "run_to_line": "run_to_line", "wait_for_stop": "wait_for_stop"},
         "Target execution control. Prefer debug_until for one-call breakpoint+run+backtrace, or flash_and_run after rebuilding.",
         "action=continue | halt | run_and_wait([timeout_sec]) | "
-        "run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over]) | "
+        "run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over,locals]) | "
         "run_to_line(location) | wait_for_stop([timeout_sec]). step kind=over|into|out|instruction."),
     "logging": ("action",
         {"start": "start_logging", "stop": "stop_logging", "get": "get_logs", "clear": "clear_logs"},

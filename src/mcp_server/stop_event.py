@@ -89,3 +89,98 @@ def parse_stop_event(records) -> dict:
     }
 
 
+# Common Cortex-M / STM32Cube / CMSIS exception and fault handler names.
+# Stepping into any of these means execution derailed into a fault/trap handler
+# rather than advancing normally through user code.
+FAULT_HANDLER_NAMES = frozenset({
+    "hardfault_handler",
+    "busfault_handler",
+    "memmanage_handler",
+    "usagefault_handler",
+    "securefault_handler",
+    "nmi_handler",
+    "error_handler",
+    "default_handler",
+    "assert_failed",
+})
+
+
+def is_fault_stop(event: dict | None) -> bool:
+    """True when a stop event indicates a CPU fault/signal rather than normal stepping."""
+    if not isinstance(event, dict) or not event.get("stopped"):
+        return False
+    reason = event.get("reason")
+    signal = event.get("signal")
+    if reason in ("signal-received", "exited-signalled") and signal not in (None, "SIGINT"):
+        return True
+    frame = event.get("frame")
+    if isinstance(frame, dict):
+        func = frame.get("func")
+        if isinstance(func, str) and func.strip().lower() in FAULT_HANDLER_NAMES:
+            return True
+    return False
+
+
+def format_frame_location(frame: dict | None) -> str | None:
+    """Compact human-readable location string from a decoded frame dict."""
+    if not isinstance(frame, dict):
+        return None
+    file = frame.get("file")
+    line = frame.get("line")
+    if file and line is not None:
+        return f"{file}:{line}"
+    if frame.get("func"):
+        return str(frame["func"])
+    if frame.get("addr"):
+        return str(frame["addr"])
+    return None
+
+
+def _basename(path: str) -> str:
+    return path.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def location_matches_frame(target: str, frame: dict | None) -> bool:
+    """Return True if ``frame`` matches a GDB linespec target (``file:line``, ``func``, or ``*0xADDR``)."""
+    if not isinstance(frame, dict) or not isinstance(target, str):
+        return False
+    spec = target.strip()
+    if not spec:
+        return False
+
+    # Address form: '*0x08001234' or '0x08001234'
+    addr_spec = spec[1:].strip() if spec.startswith("*") else spec
+    if addr_spec.lower().startswith("0x"):
+        frame_addr = frame.get("addr")
+        if not frame_addr:
+            return False
+        try:
+            return int(addr_spec, 16) == int(str(frame_addr), 0)
+        except ValueError:
+            return False
+
+    # file:line form (split on the last ':' to tolerate Windows drive letters)
+    if ":" in spec:
+        file_part, line_part = spec.rsplit(":", 1)
+        try:
+            target_line = int(line_part.strip())
+        except ValueError:
+            return False
+        frame_line = frame.get("line")
+        if frame_line != target_line:
+            return False
+        frame_file = frame.get("file")
+        if not frame_file:
+            return True
+        return _basename(str(frame_file)) == _basename(file_part.strip())
+
+    # Bare line number in current file
+    if spec.isdigit():
+        return frame.get("line") == int(spec)
+
+    # Function name
+    frame_func = frame.get("func")
+    return bool(frame_func) and str(frame_func) == spec
+
+
+

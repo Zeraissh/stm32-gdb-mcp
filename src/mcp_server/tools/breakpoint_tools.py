@@ -2,17 +2,35 @@
 
 from mcp.types import TextContent, Tool
 
+from ..gdb_decode import decode_breakpoint_insert
 from ..tool_response import content_error, content_success
 from .context import ToolContext
 from .registry import register
 
 
+def _enrich_breakpoint_entry(entry: dict, decoded: dict | None, *, id_key: str) -> dict:
+    """Attach GDB-assigned breakpoint ID, address, and resolved location when present."""
+    if not decoded:
+        return entry
+    if decoded.get("number") is not None:
+        entry[id_key] = decoded["number"]
+    if decoded.get("addr"):
+        entry["address"] = decoded["addr"]
+    if decoded.get("resolved_location"):
+        entry["resolved_location"] = decoded["resolved_location"]
+    for field in ("func", "file", "line"):
+        if decoded.get(field) is not None:
+            entry[field] = decoded[field]
+    return entry
+
+
 @register(Tool(
     name="set_breakpoint",
     description=(
-        "Sets one or more breakpoints at functions, lines, or addresses. Pass 'location' for one "
-        "breakpoint, or 'breakpoints' ([{location, condition?, temporary?, ignore_count?}] or bare "
-        "location strings) to arm several hypothesis traps in one call."
+        "Sets one or more breakpoints at functions, lines, or addresses and returns the "
+        "GDB-assigned breakpoint_id, resolved address, and source location. Pass 'location' "
+        "for one breakpoint, or 'breakpoints' ([{location, condition?, temporary?, ignore_count?}] "
+        "or bare location strings) to arm several hypothesis traps in one call."
     ),
     inputSchema={
         "type": "object",
@@ -62,15 +80,24 @@ def set_breakpoint(ctx: ToolContext, arguments: dict) -> list[TextContent]:
             temporary=default_temporary,
             ignore_count=default_ignore,
         )
-        return [content_success(
+        decoded = decode_breakpoint_insert(resp)
+        payload = _enrich_breakpoint_entry(
             {
                 "message": "Breakpoint set",
                 "location": location,
                 "condition": default_condition,
                 "temporary": default_temporary,
             },
+            decoded,
+            id_key="breakpoint_id",
+        )
+        next_actions = ["run_and_wait"]
+        if payload.get("breakpoint_id") is not None:
+            next_actions.append(f'breakpoint(action=delete, breakpoint_id="{payload["breakpoint_id"]}")')
+        return [content_success(
+            payload,
             raw_response=resp,
-            suggested_next_actions=["run_and_wait"],
+            suggested_next_actions=next_actions,
         )]
 
     if not isinstance(batch, list) or not batch:
@@ -101,6 +128,7 @@ def set_breakpoint(ctx: ToolContext, arguments: dict) -> list[TextContent]:
             )]
 
     created: list[dict] = []
+    breakpoint_ids: list[str] = []
     raw_records: list = []
     for spec in normalized:
         resp = ctx.gdb_client.set_breakpoint(
@@ -111,21 +139,35 @@ def set_breakpoint(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         )
         if isinstance(resp, list):
             raw_records.extend(resp)
-        created.append({
-            "location": spec["location"],
-            "condition": spec["condition"],
-            "temporary": spec["temporary"],
-            **({"ignore_count": spec["ignore_count"]} if spec["ignore_count"] is not None else {}),
-        })
+        decoded = decode_breakpoint_insert(resp)
+        entry = _enrich_breakpoint_entry(
+            {
+                "location": spec["location"],
+                "condition": spec["condition"],
+                "temporary": spec["temporary"],
+                **({"ignore_count": spec["ignore_count"]} if spec["ignore_count"] is not None else {}),
+            },
+            decoded,
+            id_key="id",
+        )
+        if entry.get("id") is not None:
+            breakpoint_ids.append(entry["id"])
+        created.append(entry)
+
+    data: dict = {
+        "message": f"Set {len(created)} breakpoint(s)",
+        "count": len(created),
+        "breakpoints": created,
+    }
+    next_actions = ["run_and_wait"]
+    if breakpoint_ids:
+        data["breakpoint_ids"] = breakpoint_ids
+        next_actions.append("breakpoint(action=delete, all=true)")
 
     return [content_success(
-        {
-            "message": f"Set {len(created)} breakpoint(s)",
-            "count": len(created),
-            "breakpoints": created,
-        },
+        data,
         raw_response=raw_records,
-        suggested_next_actions=["run_and_wait"],
+        suggested_next_actions=next_actions,
     )]
 
 
