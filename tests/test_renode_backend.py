@@ -242,6 +242,7 @@ def test_renode_process_start_monitor_and_graceful_stop(monkeypatch):
     mon_srv = _FakeMonitorServer()
     fake_proc = _FakePopen(lines=["Renode booted", "GDB listening"], hang_on_terminate=True)
     monkeypatch.setattr(rb.subprocess, "Popen", lambda *a, **k: fake_proc)
+    monkeypatch.setattr(rb.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a[0], 0))
 
     sim = rb.RenodeProcess(
         renode_bin="/usr/bin/renode",
