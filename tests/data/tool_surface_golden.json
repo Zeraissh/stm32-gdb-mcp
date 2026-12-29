@@ -1825,7 +1825,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Target execution control. Prefer debug_until for one-call breakpoint+run+backtrace, or flash_and_run after rebuilding. action=continue | halt | run_and_wait([timeout_sec]) | run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over]) | run_to_line(location) | wait_for_stop([timeout_sec]). step kind=over|into|out|instruction.",
+   "description": "Target execution control. Prefer debug_until for one-call breakpoint+run+backtrace, or flash_and_run after rebuilding. action=continue | halt | run_and_wait([timeout_sec]) | run_for_duration(duration_sec[,sample,capture,resume_after,then]) | step([kind,over,locals]) | run_to_line(location) | wait_for_stop([timeout_sec]). step kind=over|into|out|instruction.",
    "inputSchema": {
     "oneOf": [
      {
@@ -1909,6 +1909,10 @@
        "instruction"
       ],
       "type": "string"
+     },
+     "locals": {
+      "description": "Also return innermost-frame local variables after stepping (default false).",
+      "type": "boolean"
      },
      "location": {
       "description": "Where to run to.",

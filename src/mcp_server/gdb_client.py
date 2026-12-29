@@ -662,26 +662,41 @@ class GdbClientManager:
         # for the stop of the NEXT resume.
         return pending + list(resp) + self._drain_collect(per_read_sec=0.3)
 
+    def _exec_and_wait_stop(self, cmd: str, action: str, timeout_sec: float | None):
+        """Send a stepping/until MI command and collect its async ``*stopped`` record.
+
+        Real GDB often returns ``^running`` / ``*running`` immediately and emits
+        ``*stopped`` shortly after on the async stream. Waiting only when
+        ``self._running`` is True guarantees we capture the stop frame on real
+        targets without stalling minimal test doubles that return bare ``^done``.
+        """
+        resp = ensure_ok(self.execute_command(cmd, timeout_sec=timeout_sec), action)
+        if parse_stop_event(resp)["stopped"]:
+            return resp
+        if self._running is True:
+            _event, records = self._wait_for_stop(
+                resp, timeout_sec if timeout_sec is not None else self.timeouts.get("step"),
+            )
+            return records
+        return resp
+
     def step_over(self):
-        return ensure_ok(self.execute_command("-exec-next", timeout_sec=self.timeouts.get("step")),
-                         "step over")
+        return self._exec_and_wait_stop("-exec-next", "step over", self.timeouts.get("step"))
 
     def step_into(self):
-        return ensure_ok(self.execute_command("-exec-step", timeout_sec=self.timeouts.get("step")),
-                         "step into")
+        return self._exec_and_wait_stop("-exec-step", "step into", self.timeouts.get("step"))
 
     def step_out(self):
-        return ensure_ok(self.execute_command("-exec-finish", timeout_sec=self.timeouts.get("finish")),
-                         "step out")
+        return self._exec_and_wait_stop("-exec-finish", "step out", self.timeouts.get("finish"))
 
     def step_instruction(self, over: bool = False):
         cmd = "-exec-next-instruction" if over else "-exec-step-instruction"
-        return ensure_ok(self.execute_command(cmd, timeout_sec=self.timeouts.get("step")),
-                         "step instruction")
+        return self._exec_and_wait_stop(cmd, "step instruction", self.timeouts.get("step"))
 
     def run_to_line(self, location: str):
-        resp = self.execute_command(f"-exec-until {location}", timeout_sec=self.timeouts.get("run"))
-        return ensure_ok(resp, f"run to {location}")
+        return self._exec_and_wait_stop(
+            f"-exec-until {location}", f"run to {location}", self.timeouts.get("run"),
+        )
 
     def read_variable(self, name: str):
         return self.execute_command(f"-data-evaluate-expression {gdb_expr(name)}",
