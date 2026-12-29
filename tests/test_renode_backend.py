@@ -7,11 +7,11 @@ import asyncio
 import contextlib
 import io
 import json
-import os
 import socket
 import stat
 import subprocess
 import threading
+import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -112,10 +112,19 @@ class _FakeMonitorServer:
                             return
                         conn.sendall(f"\x1b[36mOK: {cmd}\x1b[0m\n".encode())
 
+    def wait_for(self, expected: str, timeout: float = 1.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if expected in self.received:
+                return True
+            time.sleep(0.01)
+        return expected in self.received
+
     def close(self):
         self._stop.set()
         with contextlib.suppress(OSError):
             self.sock.close()
+        self._thread.join(timeout=1.0)
 
 
 def _tcp_listener():
@@ -249,6 +258,7 @@ def test_renode_process_start_monitor_and_graceful_stop(monkeypatch):
         assert "Renode booted" in sim.get_logs()
     finally:
         sim.stop()
+        mon_srv.wait_for("quit", timeout=1.0)
         gdb_srv.close()
         mon_srv.close()
 
@@ -422,7 +432,10 @@ def test_replay_cli_simulator_renode_lifecycle_and_junit(monkeypatch, tmp_path: 
     monkeypatch.setattr(rb, "managed_renode", _fake_managed_renode)
 
     # Stub MCP tool call inside scenario._run_cli_async without requiring the mcp package.
+    import sys
     import types
+
+    import mcp_server as pkg
 
     class _FakeText:
         def __init__(self, text: str):
@@ -432,8 +445,8 @@ def test_replay_cli_simulator_renode_lifecycle_and_junit(monkeypatch, tmp_path: 
         return [_FakeText(json.dumps({"ok": True, "data": tool_args}))]
 
     fake_server = types.SimpleNamespace(handle_call_tool=_fake_handle_call_tool)
-    monkeypatch.setitem(os.sys.modules if hasattr(os, "sys") else __import__("sys").modules,
-                        "mcp_server.server", fake_server)
+    monkeypatch.setitem(sys.modules, "mcp_server.server", fake_server)
+    monkeypatch.setattr(pkg, "server", fake_server, raising=False)
 
     junit_out = tmp_path / "junit.xml"
     json_out = tmp_path / "report.json"

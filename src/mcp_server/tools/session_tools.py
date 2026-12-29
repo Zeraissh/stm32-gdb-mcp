@@ -123,27 +123,19 @@ def _auto_discover(ctx: ToolContext, arguments: dict, profile: dict) -> dict | N
     inputSchema={
         "type": "object",
         "properties": {
-            "server_type": {"type": "string", "enum": ["openocd", "stlink", "jlink", "remote", "renode"], "description": "Type of debug server backend. 'remote' starts nothing and attaches to a GDB server already listening (Renode, QEMU, a hand-started OpenOCD): server_args=['host:port'] or ['port'], default localhost:3333. 'renode' spawns a managed headless Renode simulator using 'platform' (.resc/.repl) or the profile MCU and tears it down on stop."},
+            "server_type": {"type": "string", "enum": ["openocd", "stlink", "jlink", "remote", "renode"], "description": "Debug server backend. 'remote' attaches to an existing GDB server (default localhost:3333); 'renode' spawns headless Renode from platform or profile MCU."},
             "server_args": {"type": "array", "items": {"type": "string"}, "description": "Optional args for the server e.g. ['-f', 'interface/stlink.cfg', '-f', 'target/stm32f4x.cfg']"},
             "probe": {"type": "string", "description": "Optional OpenOCD probe type: stlink, jlink, or cmsis-dap. Falls back to the profile, then a unique detected probe."},
             "serial": {"type": "string", "description": "Probe/ST-Link serial to select a specific board (for concurrent multi-target). Auto-added as 'adapter serial <serial>'."},
             "speed_khz": {"type": "integer", "description": "OpenOCD adapter clock used when server_args are inferred (default 4000)."},
             "usb_location": {"type": "string", "description":
-                "Select the probe by physical USB position, e.g. '1-1.4'. This is how to "
-                "pick one of several probes that report NO serial number (most clone "
-                "ST-Links), and unlike hub isolation it disconnects nobody -- two sessions "
-                "can debug two boards at once. Added as 'adapter usb location <value>'. "
-                "Usually you want hub_channel instead, which looks this up."},
+                "Physical USB position (e.g. '1-1.4') to select a serial-less probe; added as 'adapter usb location <value>'. Usually prefer hub_channel."},
             "hub_channel": {"type": "integer", "description":
-                "Take the probe on this hub channel, using the usb_location recorded for it "
-                "in the profile's hub.map. Falls back to hub.channel, then to the map entry "
-                "whose label matches this session's name."},
+                "Hub channel whose usb_location in profile hub.map selects the probe (falls back to hub.channel or session label)."},
             "platform": {"type": "string", "description":
-                "Renode .resc script or .repl platform description (server_type='renode'); "
-                "omit to infer a stock STM32 .repl from the debug profile MCU."},
+                "Renode .resc/.repl path (server_type='renode'); inferred from profile MCU if omitted."},
             "firmware": {"type": "string", "description":
-                "Firmware ELF path to preload into Renode (server_type='renode'); "
-                "defaults to debug_profile elf_path."}
+                "ELF to preload into Renode (defaults to profile elf_path)."}
         }
     }
 ))
@@ -487,11 +479,11 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         "properties": {
             "command": {
                 "type": "string",
-                "description": "Renode Monitor command to execute, e.g. 'start', 'sysbus.gpioPortA OnGPIO 0 true', or 'sysbus WriteDoubleWord 0x20000000 0x1'.",
+                "description": "Renode Monitor command, e.g. 'start' or 'sysbus.gpioPortA OnGPIO 0 true'.",
             },
             "timeout_sec": {
                 "type": "number",
-                "description": "Monitor command timeout in seconds (default 10).",
+                "description": "Monitor timeout in seconds (default 10).",
             },
         },
         "required": ["command"],
@@ -551,9 +543,7 @@ def simulate_renode(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         "properties": {
             "stop_adopted": {
                 "type": "boolean",
-                "description": "Also shut down a GDB server this session adopted rather than spawned. "
-                               "Sends OpenOCD 'shutdown' on that server's TCL or telnet port, then "
-                               "checks the gdb port is free. Default false: the adopted server is left running.",
+                "description": "Also shut down an adopted OpenOCD server via telnet/TCL and verify the port closes (default false).",
             },
         },
     }
