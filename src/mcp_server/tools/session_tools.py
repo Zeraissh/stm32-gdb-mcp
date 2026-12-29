@@ -123,10 +123,10 @@ def _auto_discover(ctx: ToolContext, arguments: dict, profile: dict) -> dict | N
     inputSchema={
         "type": "object",
         "properties": {
-            "server_type": {"type": "string", "enum": ["openocd", "stlink", "jlink", "remote", "renode"], "description": "Debug server backend. 'remote' attaches to an existing GDB server (default localhost:3333); 'renode' spawns headless Renode from platform or profile MCU."},
-            "server_args": {"type": "array", "items": {"type": "string"}, "description": "Optional args for the server e.g. ['-f', 'interface/stlink.cfg', '-f', 'target/stm32f4x.cfg']"},
-            "probe": {"type": "string", "description": "Optional OpenOCD probe type: stlink, jlink, or cmsis-dap. Falls back to the profile, then a unique detected probe."},
-            "serial": {"type": "string", "description": "Probe/ST-Link serial to select a specific board (for concurrent multi-target). Auto-added as 'adapter serial <serial>'."},
+            "server_type": {"type": "string", "enum": ["openocd", "stlink", "jlink", "remote", "renode"], "description": "Backend: openocd, stlink, jlink, remote (existing server, default localhost:3333), or renode (headless sim)."},
+            "server_args": {"type": "array", "items": {"type": "string"}, "description": "Server args, e.g. ['-f','interface/stlink.cfg','-f','target/stm32f4x.cfg']."},
+            "probe": {"type": "string", "description": "OpenOCD probe (stlink|jlink|cmsis-dap); falls back to profile or unique probe."},
+            "serial": {"type": "string", "description": "Probe/ST-Link serial for multi-target ('adapter serial <serial>')."},
             "speed_khz": {"type": "integer", "description": "OpenOCD adapter clock used when server_args are inferred (default 4000)."},
             "usb_location": {"type": "string", "description":
                 "Physical USB position (e.g. '1-1.4') to select a serial-less probe; added as 'adapter usb location <value>'. Usually prefer hub_channel."},

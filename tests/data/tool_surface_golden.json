@@ -1780,22 +1780,22 @@
       "type": "string"
      },
      "probe": {
-      "description": "OpenOCD probe type: stlink, jlink, or cmsis-dap. Falls back to the profile, then a unique detected probe.",
+      "description": "OpenOCD probe (stlink|jlink|cmsis-dap); falls back to profile or unique probe.",
       "type": "string"
      },
      "serial": {
-      "description": "Probe/ST-Link serial to select a specific board (for concurrent multi-target). Auto-added as 'adapter serial <serial>'.",
+      "description": "Probe/ST-Link serial for multi-target ('adapter serial <serial>').",
       "type": "string"
      },
      "server_args": {
-      "description": "Args for the server e.g. ['-f', 'interface/stlink.cfg', '-f', 'target/stm32f4x.cfg']",
+      "description": "Server args, e.g. ['-f','interface/stlink.cfg','-f','target/stm32f4x.cfg'].",
       "items": {
        "type": "string"
       },
       "type": "array"
      },
      "server_type": {
-      "description": "Debug server backend. 'remote' attaches to an existing GDB server (default localhost:3333); 'renode' spawns headless Renode from platform or profile MCU.",
+      "description": "Backend: openocd, stlink, jlink, remote (existing server, default localhost:3333), or renode (headless sim).",
       "enum": [
        "openocd",
        "stlink",
