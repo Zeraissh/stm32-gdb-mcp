@@ -32,7 +32,7 @@ H = _load_harness()
 def test_all_checked_in_scenarios_validate():
     scenarios = H.discover_scenarios()
     names = [s["name"] for s in scenarios]
-    assert len(names) >= 8
+    assert len(names) >= 9
     for expected in (
         "bringup_capture_state",
         "fault_triage_divbyzero",
@@ -42,8 +42,12 @@ def test_all_checked_in_scenarios_validate():
         "freertos_and_undef_fault",
         "multi_node_parallel_batch",
         "session_to_scenario_roundtrip",
+        "stm32f4_fpu_and_stimulus",
     ):
         assert expected in names
+    f4 = next(s for s in scenarios if s["name"] == "stm32f4_fpu_and_stimulus")
+    assert f4["managed_by_mcp"] is True
+    assert f4["firmware"] == "stm32f407_fpu_eval"
 
 
 def test_validate_scenario_rejects_bad_shapes():

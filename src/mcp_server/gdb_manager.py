@@ -9,6 +9,16 @@ import time
 
 from . import process_guard
 from .probe_lock import ProbeLock, probe_lock_manager
+from .renode_backend import (
+    RENODE_SERVER_TYPE,
+    RenodeProcess,
+    build_renode_script,
+    find_renode,
+    free_port,
+    parse_renode_args,
+    renode_missing_message,
+    resolve_platform_for_mcu,
+)
 
 
 def _port_accepts(port: int | None, timeout: float = 0.2) -> bool:
@@ -396,6 +406,9 @@ class GdbServerManager:
         self.last_stop_result: dict | None = None
         # Cross-process probe lock held by THIS start() call.
         self._probe_lock: ProbeLock | None = None
+        # Managed headless Renode simulator when server_type == "renode".
+        self._renode: RenodeProcess | None = None
+        self.monitor_port: int | None = None
 
     def _read_output(self):
         if not self.process or not self.process.stdout:
@@ -415,6 +428,8 @@ class GdbServerManager:
 
         if server_type.lower() == REMOTE_SERVER_TYPE:
             return self._start_remote(args)
+        if server_type.lower() == RENODE_SERVER_TYPE:
+            return self._start_renode(args)
 
         self.host = "localhost"
         self.server_type = server_type.lower()
@@ -594,6 +609,69 @@ class GdbServerManager:
             "so there are no server logs to capture; stop_debug_session leaves the server running."
         ]
         return port
+
+    def _start_renode(self, args: list[str]) -> int:
+        """Spawn a managed headless Renode simulator with GDB + Monitor ports."""
+        spec = parse_renode_args(args)
+        binary = find_renode(spec["renode_bin"])
+        if not binary:
+            raise RuntimeError(renode_missing_message())
+        platform_spec = resolve_platform_for_mcu(spec["mcu"], platform=spec["platform"])
+
+        explicit_port = spec["port"]
+        if explicit_port is not None and _port_accepts(explicit_port):
+            raise PortInUseError(
+                f"A GDB server is already listening on port {explicit_port}; refusing to adopt it "
+                "for server_type='renode'. Stop that process or omit --port to allocate a free port."
+            )
+        gdb_port = explicit_port if explicit_port is not None else free_port()
+        monitor_port = spec["monitor_port"] if spec["monitor_port"] is not None else free_port()
+        while monitor_port == gdb_port:
+            monitor_port = free_port()
+
+        script = build_renode_script(
+            platform_spec,
+            gdb_port=gdb_port,
+            firmware=spec["firmware"],
+            uart_pty=spec["uart_pty"],
+            autostart=bool(spec["autostart"]),
+        )
+        sim = RenodeProcess(
+            renode_bin=binary,
+            script=script,
+            gdb_port=gdb_port,
+            monitor_port=monitor_port,
+            uart_pty=spec["uart_pty"],
+            use_process_guard=True,
+        )
+        self.log_buffer = []
+        try:
+            sim.start(timeout=60.0)
+        except Exception:
+            logs = sim.get_logs()
+            if logs:
+                self.log_buffer = logs.splitlines()
+            raise
+
+        self._renode = sim
+        self.process = sim.process
+        self.server_type = RENODE_SERVER_TYPE
+        self.host = "localhost"
+        self.port = sim.gdb_port
+        self.monitor_port = sim.monitor_port
+        self.server_args = list(args)
+        self._reader_thread = None
+        self.adopted = False
+        self.last_stopped_port = None
+        return sim.gdb_port
+
+    def monitor(self, command: str, timeout: float = 10.0) -> str:
+        """Send a Monitor command to the active managed Renode simulator."""
+        if self.server_type != RENODE_SERVER_TYPE or self._renode is None or not self._renode.is_alive():
+            raise RuntimeError(
+                "Active session is not running a managed Renode simulator (server_type='renode')."
+            )
+        return self._renode.monitor(command, timeout=timeout)
 
     def _restore_adoption(self, previous: dict) -> None:
         if not previous.get("adopted"):
@@ -775,6 +853,9 @@ class GdbServerManager:
         if self.server_type == REMOTE_SERVER_TYPE and self.process is None:
             self._stop_remote(stop_adopted)
             return
+        if self._renode is not None:
+            self._stop_renode(stop_adopted)
+            return
         was_adopted = bool(self.adopted)
         port = self.port
         result: dict = {
@@ -867,9 +948,32 @@ class GdbServerManager:
         self._forget_server()
         self.host = "localhost"
 
+    def _stop_renode(self, stop_adopted: bool) -> None:
+        port = self.port
+        sim = self._renode
+        if sim is not None:
+            logs = sim.get_logs()
+            if logs:
+                self.log_buffer = logs.splitlines()
+            sim.stop()
+        self.last_stopped_port = port
+        self._forget_server()
+        self.last_stop_result = {
+            "was_adopted": False,
+            "stop_adopted": bool(stop_adopted),
+            "shutdown_sent": True,
+            "shutdown_via": "renode",
+            "port": port,
+            "port_free": False if port and _port_accepts(port) else True,
+            "detail": "renode simulator stopped" if port else "no server",
+            "renode": True,
+        }
+
     def _forget_server(self) -> None:
         self.process = None
         self.port = None
+        self._renode = None
+        self.monitor_port = None
         self._reader_thread = None
         self.adopted = False
         probe_lock_manager.release(self._probe_lock)
@@ -957,4 +1061,6 @@ class GdbServerManager:
         return bool(self.liveness()["alive"])
 
     def get_logs(self):
+        if self._renode is not None:
+            return self._renode.get_logs()
         return "\n".join(self.log_buffer)

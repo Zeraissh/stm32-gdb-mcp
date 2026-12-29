@@ -1,0 +1,108 @@
+name: stm32f4_fpu_and_stimulus
+description: >-
+  Native server_type=renode bring-up on STM32F407VG (Cortex-M4F with hardware FPU):
+  start a managed Renode simulator via session(action=start, server_type=renode),
+  verify Cortex-M4 CPUID and FPU result, inject external PA0 GPIO stimulus via
+  session(action=simulate), trigger an FPU-active divide-by-zero HardFault, and verify
+  reconstruct_fault_context decodes fpu_extended=true and DIVBYZERO.
+simulator: renode
+managed_by_mcp: true
+firmware: stm32f407_fpu_eval
+steps:
+  - name: profile (mcu + elf)
+    tool: debug_profile
+    args: {action: set, mcu: "${MCU}", elf_path: "${ELF}"}
+    expect: {ok: true}
+
+  - name: session start (managed renode)
+    tool: session
+    args:
+      action: start
+      server_type: renode
+      platform: "${PLATFORM}"
+      firmware: "${ELF}"
+    expect:
+      ok: true
+      paths:
+        data.server_type: renode
+        data.symbols_loaded: true
+        data.monitor_port: {gt: 0}
+
+  - name: self_check (Cortex-M4)
+    tool: self_check
+    args: {}
+    expect:
+      ok: true
+      paths:
+        data.core: Cortex-M4
+
+  - name: release simulator clock via session(action=simulate)
+    tool: session
+    args: {action: simulate, command: "start"}
+    expect:
+      ok: true
+      paths:
+        data.command: start
+
+  - name: let firmware initialize FPU and GPIO
+    tool: execution
+    args: {action: run_for_duration, duration_sec: 0.4}
+    expect: {ok: true}
+
+  - name: verify FPU computation result
+    tool: read_variable
+    args: {name: g_fpu_result}
+    expect:
+      ok: true
+      text_contains: ["14.5"]
+
+  - name: inject PA0 rising-edge GPIO stimulus via monitor
+    tool: session
+    args: {action: simulate, command: "sysbus.gpioPortA OnGPIO 0 true"}
+    expect: {ok: true}
+
+  - name: run briefly to handle GPIO stimulus
+    tool: execution
+    args: {action: run_for_duration, duration_sec: 0.3}
+    expect: {ok: true}
+
+  - name: verify stimulus was observed by firmware
+    tool: read_variable
+    args: {name: g_stimulus_count}
+    expect:
+      ok: true
+      paths:
+        data.value: {regex: "^[1-9]"}
+
+  - name: arm HardFault breakpoint
+    tool: breakpoint
+    args: {action: set, location: HardFault_Handler}
+    expect: {ok: true}
+
+  - name: trigger FPU-active fault
+    tool: write_memory
+    args: {address: "&g_fault_trigger", value: "1", type: uint32}
+    expect: {ok: true}
+
+  - name: run until HardFault_Handler
+    tool: execution
+    args: {action: run_and_wait, timeout_sec: 20}
+    timeout_sec: 40
+    expect:
+      ok: true
+      text_contains: [HardFault_Handler]
+
+  - name: reconstruct_fault_context verifies FPU extended frame
+    tool: reconstruct_fault_context
+    args: {}
+    expect:
+      ok: true
+      paths:
+        data.exception_frame.fpu_extended: true
+      text_contains: [DIVBYZERO, compute_fpu_and_fault]
+
+  - name: session stop tears down managed Renode
+    tool: session
+    args: {action: stop}
+    expect: {ok: true}
+    always_run: true
