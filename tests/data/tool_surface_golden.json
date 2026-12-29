@@ -1682,7 +1682,7 @@
     "openWorldHint": false,
     "readOnlyHint": false
    },
-   "description": "Debug session lifecycle and inspection. Use detect_probe before action=start and self_check right after; prefer flash_and_run for one-call bring-up. action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location]) | stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit,output_path,name]) | list | close(session_id[,stop_adopted]) | clear_journal.",
+   "description": "Debug session lifecycle and inspection. Use detect_probe before action=start and self_check right after; prefer flash_and_run for one-call bring-up. action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location,platform,firmware]) | stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit,output_path,name]) | list | close(session_id[,stop_adopted]) | clear_journal | simulate(command[,timeout_sec]).",
    "inputSchema": {
     "oneOf": [
      {
@@ -1698,6 +1698,17 @@
       "required": [
        "action",
        "session_id"
+      ]
+     },
+     {
+      "properties": {
+       "action": {
+        "const": "simulate"
+       }
+      },
+      "required": [
+       "action",
+       "command"
       ]
      },
      {
@@ -1727,8 +1738,13 @@
        "get",
        "list",
        "close",
-       "clear_journal"
+       "clear_journal",
+       "simulate"
       ],
+      "type": "string"
+     },
+     "command": {
+      "description": "Renode Monitor command to execute, e.g. 'start', 'sysbus.gpioPortA OnGPIO 0 true', or 'sysbus WriteDoubleWord 0x20000000 0x1'.",
       "type": "string"
      },
      "deep": {
@@ -1738,6 +1754,10 @@
      "escalate": {
       "description": "Allow hub data-line/power escalation when a plain retry fails (default true).",
       "type": "boolean"
+     },
+     "firmware": {
+      "description": "Firmware ELF path to preload into Renode (server_type='renode'); defaults to debug_profile elf_path.",
+      "type": "string"
      },
      "hub_channel": {
       "description": "Take the probe on this hub channel, using the usb_location recorded for it in the profile's hub.map. Falls back to hub.channel, then to the map entry whose label matches this session's name.",
@@ -1753,6 +1773,10 @@
      },
      "output_path": {
       "description": "scenario: save exported YAML/JSON scenario to this path.",
+      "type": "string"
+     },
+     "platform": {
+      "description": "Renode .resc script or .repl platform description (server_type='renode'); omit to infer a stock STM32 .repl from the debug profile MCU.",
       "type": "string"
      },
      "probe": {
@@ -1771,12 +1795,13 @@
       "type": "array"
      },
      "server_type": {
-      "description": "Type of debug server backend. 'remote' starts nothing and attaches to a GDB server already listening (Renode, QEMU, a hand-started OpenOCD): server_args=['host:port'] or ['port'], default localhost:3333.",
+      "description": "Type of debug server backend. 'remote' starts nothing and attaches to a GDB server already listening (Renode, QEMU, a hand-started OpenOCD): server_args=['host:port'] or ['port'], default localhost:3333. 'renode' spawns a managed headless Renode simulator using 'platform' (.resc/.repl) or the profile MCU and tears it down on stop.",
       "enum": [
        "openocd",
        "stlink",
        "jlink",
-       "remote"
+       "remote",
+       "renode"
       ],
       "type": "string"
      },
@@ -1795,6 +1820,10 @@
      "stop_adopted": {
       "description": "Also shut down a GDB server this session adopted rather than spawned. Sends OpenOCD 'shutdown' on that server's TCL or telnet port, then checks the gdb port is free. Default false: the adopted server is left running.",
       "type": "boolean"
+     },
+     "timeout_sec": {
+      "description": "Monitor command timeout in seconds (default 10).",
+      "type": "number"
      },
      "usb_location": {
       "description": "Select the probe by physical USB position, e.g. '1-1.4'. This is how to pick one of several probes that report NO serial number (most clone ST-Links), and unlike hub isolation it disconnects nobody -- two sessions can debug two boards at once. Added as 'adapter usb location <value>'. Usually you want hub_channel instead, which looks this up.",

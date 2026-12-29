@@ -3,6 +3,7 @@
 from mcp.types import TextContent, Tool
 
 from .. import gdb_manager as gdb_manager_module
+from .. import renode_backend
 from ..debug_freeze import apply_low_power_keepalive, inspect_low_power_debug
 from ..debug_session import teardown_debug_session
 from ..error_taxonomy import classify_error, refine_target_unreachable
@@ -82,13 +83,20 @@ def _auto_discover(ctx: ToolContext, arguments: dict, profile: dict) -> dict | N
     """Fill an empty profile from the project directory (see session_discovery).
 
     Runs only when the call could not otherwise proceed: no server_type anywhere,
-    or openocd with neither server_args nor an MCU to infer them from.
+    openocd with neither server_args nor an MCU to infer them from, or renode
+    without a platform/server_args/MCU.
     """
     server_type = arguments.get("server_type") or profile.get("server_type")
     needs_type = not server_type
     needs_mcu = ((server_type or "openocd") == "openocd" and not arguments.get("server_args")
                  and not profile.get("server_args") and not profile.get("mcu"))
-    if not (needs_type or needs_mcu):
+    needs_renode_cfg = (
+        server_type == renode_backend.RENODE_SERVER_TYPE
+        and not arguments.get("platform")
+        and not arguments.get("server_args")
+        and not profile.get("mcu")
+    )
+    if not (needs_type or needs_mcu or needs_renode_cfg):
         return None
     found = discover_start_config(profile)
     report: dict = {"project_root": found.get("project_root"), "root_source": found.get("root_source")}
@@ -108,14 +116,14 @@ def _auto_discover(ctx: ToolContext, arguments: dict, profile: dict) -> dict | N
 
 @register(Tool(
     name="start_debug_session",
-    description="Starts the specified GDB Server (openocd, stlink, jlink) and connects the GDB Client to it. "
+    description="Starts the specified GDB Server (openocd, stlink, jlink, renode) and connects the GDB Client to it. "
                 "openocd REQUIRES server_args naming the probe and target, e.g. "
                 "['-f','interface/stlink.cfg','-f','target/stm32l4x.cfg'] — without them OpenOCD cannot "
                 "find a config or adapter. Omitted values come from the active debug profile.",
     inputSchema={
         "type": "object",
         "properties": {
-            "server_type": {"type": "string", "enum": ["openocd", "stlink", "jlink", "remote"], "description": "Type of debug server backend. 'remote' starts nothing and attaches to a GDB server already listening (Renode, QEMU, a hand-started OpenOCD): server_args=['host:port'] or ['port'], default localhost:3333."},
+            "server_type": {"type": "string", "enum": ["openocd", "stlink", "jlink", "remote", "renode"], "description": "Type of debug server backend. 'remote' starts nothing and attaches to a GDB server already listening (Renode, QEMU, a hand-started OpenOCD): server_args=['host:port'] or ['port'], default localhost:3333. 'renode' spawns a managed headless Renode simulator using 'platform' (.resc/.repl) or the profile MCU and tears it down on stop."},
             "server_args": {"type": "array", "items": {"type": "string"}, "description": "Optional args for the server e.g. ['-f', 'interface/stlink.cfg', '-f', 'target/stm32f4x.cfg']"},
             "probe": {"type": "string", "description": "Optional OpenOCD probe type: stlink, jlink, or cmsis-dap. Falls back to the profile, then a unique detected probe."},
             "serial": {"type": "string", "description": "Probe/ST-Link serial to select a specific board (for concurrent multi-target). Auto-added as 'adapter serial <serial>'."},
@@ -129,7 +137,13 @@ def _auto_discover(ctx: ToolContext, arguments: dict, profile: dict) -> dict | N
             "hub_channel": {"type": "integer", "description":
                 "Take the probe on this hub channel, using the usb_location recorded for it "
                 "in the profile's hub.map. Falls back to hub.channel, then to the map entry "
-                "whose label matches this session's name."}
+                "whose label matches this session's name."},
+            "platform": {"type": "string", "description":
+                "Renode .resc script or .repl platform description (server_type='renode'); "
+                "omit to infer a stock STM32 .repl from the debug profile MCU."},
+            "firmware": {"type": "string", "description":
+                "Firmware ELF path to preload into Renode (server_type='renode'); "
+                "defaults to debug_profile elf_path."}
         }
     }
 ))
@@ -290,6 +304,49 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
                 code="invalid_argument",
                 suggested_next_actions=['session(action=start, server_type="remote", server_args=["localhost:3333"])'],
             )]
+    elif server_type == renode_backend.RENODE_SERVER_TYPE:
+        try:
+            renode_spec = renode_backend.parse_renode_args(
+                args,
+                platform=arguments.get("platform"),
+                firmware=arguments.get("firmware") or profile.get("elf_path"),
+                mcu=profile.get("mcu"),
+            )
+            renode_backend.resolve_platform_for_mcu(renode_spec["mcu"], platform=renode_spec["platform"])
+        except ValueError as exc:
+            return [content_error(
+                str(exc),
+                code="invalid_argument",
+                suggested_next_actions=[
+                    'debug_profile(action=set, mcu="STM32F407VG", elf_path="...")',
+                    'session(action=start, server_type="renode", platform="@platforms/cpus/stm32f4.repl")',
+                ],
+                data={"auto_discovered": discovered} if discovered else None,
+            )]
+        if not renode_backend.find_renode(renode_spec["renode_bin"]):
+            return [content_error(
+                renode_backend.renode_missing_message(),
+                code="tool_missing",
+                suggested_next_actions=[
+                    "run stm32-gdb-mcp-check-env",
+                    f"install Renode from {renode_backend.RENODE_DOWNLOAD_URL}",
+                ],
+            )]
+        # Materialize explicit platform/firmware/mcu into args so gdb_manager.start()
+        # and session(action=recover) receive a self-contained argument list.
+        normalized_args = list(args)
+        if renode_spec["platform"] and not any(t in ("--platform", "-p") for t in normalized_args):
+            if not any(
+                isinstance(t, str) and (t.startswith("@") or t.lower().endswith((".resc", ".repl")))
+                for t in normalized_args
+            ):
+                normalized_args += ["--platform", str(renode_spec["platform"])]
+        if renode_spec["firmware"] and not any(t in ("--firmware", "--elf") for t in normalized_args):
+            if not any(isinstance(t, str) and t.lower().endswith(".elf") for t in normalized_args):
+                normalized_args += ["--firmware", str(renode_spec["firmware"])]
+        if renode_spec["mcu"] and "--mcu" not in normalized_args:
+            normalized_args += ["--mcu", str(renode_spec["mcu"])]
+        args = normalized_args
 
     explicit_port = _explicit_port_from_args(server_type, args)
     if explicit_port is not None:
@@ -394,6 +451,8 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         "detected_probe": detected_probe,
         "adopted_server": adopted,
     }
+    if server_type == renode_backend.RENODE_SERVER_TYPE and getattr(ctx.gdb_manager, "monitor_port", None):
+        data["monitor_port"] = ctx.gdb_manager.monitor_port
     if discovered:
         data["auto_discovered"] = discovered
     if ctx.debug_profile.get().get("low_power_debug"):
@@ -416,6 +475,69 @@ def start_debug_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
         raw_response=resp,
         suggested_next_actions=["self_check"] if adopted else None,
     )]
+
+
+@register(Tool(
+    name="simulate_renode",
+    description="Sends a Monitor command to the active managed Renode simulator (server_type='renode') "
+                "for hardware stimulus, clock control, or fault injection, e.g. 'start', 'pause', "
+                "'sysbus.gpioPortA OnGPIO 0 true', or 'sysbus WriteDoubleWord 0x40023800 0x0'.",
+    inputSchema={
+        "type": "object",
+        "properties": {
+            "command": {
+                "type": "string",
+                "description": "Renode Monitor command to execute, e.g. 'start', 'sysbus.gpioPortA OnGPIO 0 true', or 'sysbus WriteDoubleWord 0x20000000 0x1'.",
+            },
+            "timeout_sec": {
+                "type": "number",
+                "description": "Monitor command timeout in seconds (default 10).",
+            },
+        },
+        "required": ["command"],
+    },
+))
+def simulate_renode(ctx: ToolContext, arguments: dict) -> list[TextContent]:
+    command = arguments.get("command")
+    if not isinstance(command, str) or not command.strip():
+        return [content_error(
+            "'command' must be a non-empty Renode Monitor command string.",
+            code="invalid_argument",
+            suggested_next_actions=['session(action=simulate, command="start")'],
+        )]
+    if (
+        getattr(ctx.gdb_manager, "server_type", None) != renode_backend.RENODE_SERVER_TYPE
+        or not ctx.gdb_manager.is_alive()
+        or not hasattr(ctx.gdb_manager, "monitor")
+    ):
+        return [content_error(
+            "session(action=simulate) requires an active managed Renode session (server_type='renode').",
+            code="invalid_session_state",
+            suggested_next_actions=['session(action=start, server_type="renode")'],
+        )]
+    timeout_raw = arguments.get("timeout_sec", 10.0)
+    try:
+        timeout_sec = float(timeout_raw)
+        if timeout_sec <= 0:
+            raise ValueError("timeout_sec must be positive")
+    except (TypeError, ValueError):
+        return [content_error(
+            f"'timeout_sec' must be a positive number, got {timeout_raw!r}.",
+            code="invalid_argument",
+        )]
+    try:
+        output = ctx.gdb_manager.monitor(command.strip(), timeout=timeout_sec)
+    except Exception as exc:
+        return [content_error(
+            f"Renode monitor command failed: {exc}",
+            code="simulator_error",
+            suggested_next_actions=["session_diagnostics(what=server_logs)", "session(action=recover)"],
+        )]
+    return [content_success({
+        "command": command.strip(),
+        "output": output,
+        "monitor_port": getattr(ctx.gdb_manager, "monitor_port", None),
+    })]
 
 
 @register(Tool(
@@ -935,6 +1057,14 @@ def _explicit_port_from_args(server_type: str, args: list[str]) -> int | None:
     if stype == "stlink":
         for i, token in enumerate(args or []):
             if token in ("-p", "--port", "--port-number") and i + 1 < len(args):
+                try:
+                    return int(args[i + 1])
+                except (TypeError, ValueError):
+                    return None
+        return None
+    if stype == renode_backend.RENODE_SERVER_TYPE:
+        for i, token in enumerate(args or []):
+            if token in ("--port", "--gdb-port") and i + 1 < len(args):
                 try:
                     return int(args[i + 1])
                 except (TypeError, ValueError):

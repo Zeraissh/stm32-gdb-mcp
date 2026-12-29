@@ -133,13 +133,15 @@ async def replay_scenario(
     run_step,
     stop_on_failure: bool = True,
     variables: dict[str, Any] | None = None,
+    *,
+    renode_runner=None,
 ) -> dict[str, Any]:
     """Replay ``steps`` via ``run_step(tool, args) -> payload`` (an async callable).
 
     Supports optional per-step ``expect`` (shared with ``evals/renode/run_evals.py``),
     ``save`` (extract variables from responses for ``${VAR}`` substitution),
-    ``continue_on_failure``, and ``always_run``. When ``expect`` is omitted, a step
-    passes iff ``payload.get("ok")`` is truthy (backwards-compatible).
+    ``continue_on_failure``, ``always_run``, plus ``sleep`` and ``renode`` steps.
+    When ``expect`` is omitted, a step passes iff ``payload.get("ok")`` is truthy.
     """
     env_vars: dict[str, Any] = dict(variables or {})
     results: list[dict[str, Any]] = []
@@ -150,30 +152,62 @@ async def replay_scenario(
         always_run = bool(step.get("always_run", False))
         if stopped and not always_run:
             continue
-        tool = step["tool"]
         began = time.monotonic()
         failures: list[str] = []
         payload: Any = {}
-        try:
-            args = substitute(step.get("args", {}) or {}, env_vars)
-            payload = await run_step(tool, args)
-            text = json.dumps(payload, separators=(",", ":"), default=str) if isinstance(payload, dict) else str(payload)
-            expect = step.get("expect")
-            if expect:
-                resolved_expect = substitute(expect, env_vars)
-                failures = check_expectations(payload, text, is_error=not bool(isinstance(payload, dict) and payload.get("ok")),
-                                              expect=resolved_expect)
-            else:
-                if not (isinstance(payload, dict) and payload.get("ok")):
-                    failures = [f"ok: expected True, got {payload.get('ok') if isinstance(payload, dict) else None!r}"]
-            for var_name, path_expr in (step.get("save") or {}).items():
-                value = get_path(payload, path_expr)
-                if value is MISSING:
-                    failures.append(f"save {var_name}: path {path_expr!r} missing")
+        if "sleep" in step and "tool" not in step:
+            tool = "sleep"
+            try:
+                duration = float(step["sleep"])
+                await asyncio.sleep(duration)
+                payload = {"ok": True, "data": {"slept_sec": duration, "summary": f"slept {duration}s"}}
+            except Exception as exc:  # noqa: BLE001
+                failures.append(f"{type(exc).__name__}: {exc}")
+        elif "renode" in step and "tool" not in step:
+            tool = "renode"
+            try:
+                cmd = str(substitute(str(step["renode"]), env_vars))
+                if renode_runner is not None:
+                    res = renode_runner(cmd)
+                    output = await res if asyncio.iscoroutine(res) else res
+                    payload = {"ok": True, "data": {"command": cmd, "output": output, "summary": cmd}}
                 else:
-                    env_vars[var_name] = value
-        except Exception as exc:  # noqa: BLE001 - report step exception cleanly
-            failures.append(f"{type(exc).__name__}: {exc}")
+                    payload = await run_step("session", {"action": "simulate", "command": cmd})
+                text = json.dumps(payload, separators=(",", ":"), default=str) if isinstance(payload, dict) else str(payload)
+                expect = step.get("expect")
+                if expect:
+                    resolved_expect = substitute(expect, env_vars)
+                    failures = check_expectations(
+                        payload, text,
+                        is_error=not bool(isinstance(payload, dict) and payload.get("ok")),
+                        expect=resolved_expect,
+                    )
+                elif not (isinstance(payload, dict) and payload.get("ok")):
+                    failures = [f"ok: expected True, got {payload.get('ok') if isinstance(payload, dict) else None!r}"]
+            except Exception as exc:  # noqa: BLE001
+                failures.append(f"{type(exc).__name__}: {exc}")
+        else:
+            tool = step["tool"]
+            try:
+                args = substitute(step.get("args", {}) or {}, env_vars)
+                payload = await run_step(tool, args)
+                text = json.dumps(payload, separators=(",", ":"), default=str) if isinstance(payload, dict) else str(payload)
+                expect = step.get("expect")
+                if expect:
+                    resolved_expect = substitute(expect, env_vars)
+                    failures = check_expectations(payload, text, is_error=not bool(isinstance(payload, dict) and payload.get("ok")),
+                                                  expect=resolved_expect)
+                else:
+                    if not (isinstance(payload, dict) and payload.get("ok")):
+                        failures = [f"ok: expected True, got {payload.get('ok') if isinstance(payload, dict) else None!r}"]
+                for var_name, path_expr in (step.get("save") or {}).items():
+                    value = get_path(payload, path_expr)
+                    if value is MISSING:
+                        failures.append(f"save {var_name}: path {path_expr!r} missing")
+                    else:
+                        env_vars[var_name] = value
+            except Exception as exc:  # noqa: BLE001 - report step exception cleanly
+                failures.append(f"{type(exc).__name__}: {exc}")
 
         ok = not failures
         latency_ms = round((time.monotonic() - began) * 1000.0, 1)
@@ -286,6 +320,66 @@ def _parse_vars(items: list[str] | None) -> dict[str, Any]:
     return out
 
 
+async def _replay_one_document(
+    doc: dict[str, Any],
+    args: argparse.Namespace,
+    base_variables: dict[str, Any],
+    call_fn,
+    profile_data: dict[str, Any],
+) -> dict[str, Any]:
+    """Replay a single scenario document, optionally wrapped in a managed Renode simulator."""
+    from . import renode_backend
+
+    sim_mode = getattr(args, "simulator", "none") or "none"
+    doc_vars = dict(doc.get("variables") or {})
+    merged_vars: dict[str, Any] = {**doc_vars, **base_variables}
+    if getattr(args, "elf", None):
+        merged_vars.setdefault("ELF", str(Path(args.elf).expanduser().resolve()))
+    if getattr(args, "mcu", None):
+        merged_vars.setdefault("MCU", str(args.mcu))
+    if getattr(args, "uart_pty", None):
+        merged_vars.setdefault("UART_PTY", str(args.uart_pty))
+
+    if sim_mode != renode_backend.RENODE_SERVER_TYPE or doc.get("simulator") == "none":
+        return await replay_scenario(
+            doc["steps"],
+            call_fn,
+            stop_on_failure=not args.keep_going,
+            variables=merged_vars,
+        )
+
+    platform = getattr(args, "platform", None) or doc.get("platform")
+    elf = getattr(args, "elf", None) or merged_vars.get("ELF") or profile_data.get("elf_path")
+    mcu = getattr(args, "mcu", None) or merged_vars.get("MCU") or doc.get("mcu") or profile_data.get("mcu")
+    uart_pty = getattr(args, "uart_pty", None) or merged_vars.get("UART_PTY")
+    renode_bin = getattr(args, "renode", None)
+
+    with renode_backend.managed_renode(
+        platform=str(platform) if platform else None,
+        mcu=str(mcu) if mcu else None,
+        firmware=str(elf) if elf else None,
+        renode_bin=str(renode_bin) if renode_bin else None,
+        uart_pty=str(uart_pty) if uart_pty else None,
+        autostart=not bool(platform and str(platform).lower().endswith(".resc")),
+    ) as sim:
+        run_vars = dict(merged_vars)
+        run_vars.setdefault("GDB_PORT", sim.gdb_port)
+        run_vars.setdefault("MONITOR_PORT", sim.monitor_port)
+        if elf:
+            run_vars.setdefault("ELF", str(elf))
+        if mcu:
+            run_vars.setdefault("MCU", str(mcu))
+        if sim.uart_pty is not None:
+            run_vars.setdefault("UART_PTY", str(sim.uart_pty))
+        return await replay_scenario(
+            doc["steps"],
+            call_fn,
+            stop_on_failure=not args.keep_going,
+            variables=run_vars,
+            renode_runner=lambda cmd: asyncio.to_thread(sim.monitor, cmd),
+        )
+
+
 async def _run_cli_async(args: argparse.Namespace) -> int:
     from . import server as server_module
 
@@ -294,8 +388,11 @@ async def _run_cli_async(args: argparse.Namespace) -> int:
         print("No scenario files found.", file=sys.stderr)
         return 2
     variables = _parse_vars(args.var)
+    profile_data: dict[str, Any] = {}
     if args.profile:
         await server_module.handle_call_tool("debug_profile", {"action": "load", "path": args.profile})
+        if hasattr(server_module, "debug_profile"):
+            profile_data = dict(server_module.debug_profile.get() or {})
 
     async def _call(tool: str, tool_args: dict) -> dict:
         res = await server_module.handle_call_tool(tool, tool_args)
@@ -306,12 +403,24 @@ async def _run_cli_async(args: argparse.Namespace) -> int:
     for file_path in files:
         doc = load_scenario_document(file_path)
         t0 = time.monotonic()
-        report = await replay_scenario(
-            doc["steps"],
-            _call,
-            stop_on_failure=not args.keep_going,
-            variables=variables,
-        )
+        try:
+            report = await _replay_one_document(doc, args, variables, _call, profile_data)
+        except Exception as exc:  # noqa: BLE001 - still emit CI JUnit/JSON on simulator setup error
+            report = {
+                "steps": [{
+                    "step": 0,
+                    "tool": "simulator",
+                    "ok": False,
+                    "latency_ms": round((time.monotonic() - t0) * 1000.0, 1),
+                    "summary": str(exc),
+                    "error": {"code": "simulator_error", "message": str(exc)},
+                    "failures": [f"{type(exc).__name__}: {exc}"],
+                }],
+                "passed": 0,
+                "total": len(doc["steps"]),
+                "completed": 0,
+                "ok": False,
+            }
         report["name"] = doc["name"]
         report["source"] = str(file_path)
         report["duration_s"] = round(time.monotonic() - t0, 3)
@@ -334,13 +443,28 @@ async def _run_cli_async(args: argparse.Namespace) -> int:
 
 
 def cli_main(argv: list[str] | None = None) -> int:
-    """Unattended CLI runner: ``stm32-gdb-mcp-replay <scenario.yaml|dir> [--junit out.xml]``."""
+    """Unattended CLI runner: ``stm32-gdb-mcp-replay <scenario.yaml|dir> [--simulator renode] [--junit out.xml]``."""
     parser = argparse.ArgumentParser(
         prog="stm32-gdb-mcp-replay",
         description="Replay declarative stm32-gdb-mcp scenarios unattended (CI / production-line).",
     )
     parser.add_argument("paths", nargs="+", help="Scenario YAML/JSON file(s) or directory.")
     parser.add_argument("--profile", default=None, help="Optional YAML debug profile to load before replaying.")
+    parser.add_argument(
+        "--simulator",
+        choices=("none", "renode"),
+        default="none",
+        help="Optional managed simulator lifecycle ('renode' launches and tears down headless Renode per scenario).",
+    )
+    parser.add_argument(
+        "--platform",
+        default=None,
+        help="Renode .resc script or .repl platform description (used with --simulator renode).",
+    )
+    parser.add_argument("--elf", default=None, help="Firmware ELF path to load into Renode and expose as ${ELF}.")
+    parser.add_argument("--mcu", default=None, help="STM32 MCU name (e.g. STM32F407VG) to infer Renode platform and expose as ${MCU}.")
+    parser.add_argument("--renode", default=None, help="Explicit path to the Renode executable.")
+    parser.add_argument("--uart-pty", dest="uart_pty", default=None, help="Optional PTY path for Renode UART bridging (${UART_PTY}).")
     parser.add_argument("--var", action="append", default=[], help="Variable substitution KEY=VALUE (repeatable).")
     parser.add_argument("--junit", default=None, help="Write a JUnit XML report to this path.")
     parser.add_argument("--json", dest="json_out", default=None, help="Write a JSON report to this path.")

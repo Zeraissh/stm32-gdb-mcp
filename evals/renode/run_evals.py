@@ -34,7 +34,6 @@ import datetime
 import importlib
 import json
 import os
-import re
 import shutil
 import signal
 import socket
@@ -52,6 +51,18 @@ REPO_ROOT = HERE.parent.parent
 if str(REPO_ROOT / "src") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "src"))
 
+from mcp_server.renode_backend import (  # noqa: E402
+    find_renode as find_renode,
+)
+from mcp_server.renode_backend import (  # noqa: E402
+    free_port as free_port,
+)
+from mcp_server.renode_backend import (  # noqa: E402
+    port_listening as port_listening,
+)
+from mcp_server.renode_backend import (  # noqa: E402
+    strip_telnet_and_ansi,
+)
 from mcp_server.scenario_match import (  # noqa: E402
     EXPECT_KEYS,
     check_expectations,
@@ -80,6 +91,12 @@ FIRMWARE: dict[str, dict[str, str]] = {
         "platform": "platforms/stm32l151_eval.resc",
         "uart_platform": "platforms/stm32l151_uart_eval.resc",
         "mcu": "STM32L151RC",
+    },
+    "stm32f407_fpu_eval": {
+        "source": "evals/renode/firmware/stm32f407_fpu_eval",
+        "elf": "stm32f407_fpu_eval.elf",
+        "platform": "platforms/stm32f4_discovery.resc",
+        "mcu": "STM32F407VG",
     },
 }
 
@@ -164,6 +181,7 @@ def validate_scenario(raw: Any, source: str = "<scenario>") -> dict:
         "name": name.strip(),
         "description": str(raw.get("description", "")).strip(),
         "simulator": simulator,
+        "managed_by_mcp": bool(raw.get("managed_by_mcp", False)),
         "firmware": firmware,
         "nodes": nodes,
         "uart_pty": uart_pty,
@@ -242,16 +260,6 @@ def finalize_status(scenario: dict, failed: bool, reason: str = "") -> tuple[str
 # Environment discovery and firmware build
 # --------------------------------------------------------------------------- #
 
-def find_renode(explicit: str | None = None) -> str | None:
-    candidates = [explicit, os.environ.get("RENODE"), shutil.which("renode")]
-    candidates += [str(p) for p in sorted(Path.home().glob("renode*/renode*/renode"))]
-    candidates += [str(p) for p in sorted(Path("/opt").glob("renode*/renode"))]
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
-            return candidate
-    return None
-
-
 def find_server_command(explicit: str | None = None) -> list[str]:
     if explicit:
         return explicit.split()
@@ -289,34 +297,6 @@ def build_firmware(name: str, build_root: Path, log=print) -> Path:
         raise RuntimeError(f"firmware build failed for {name}:\n{proc.stdout}\n{proc.stderr}")
     log(f"[build] {name}: {elf}")
     return elf
-
-
-def free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
-
-
-def port_listening(port: int) -> bool:
-    """LISTEN state from /proc/net/tcp*, without connecting (a connect can poke the GDB stub)."""
-    hex_port = f":{port:04X}"
-    found_table = False
-    for table in ("/proc/net/tcp", "/proc/net/tcp6"):
-        try:
-            with open(table, encoding="utf-8") as handle:
-                found_table = True
-                next(handle, None)
-                for line in handle:
-                    parts = line.split()
-                    if len(parts) > 3 and parts[1].upper().endswith(hex_port) and parts[3] == "0A":
-                        return True
-        except OSError:
-            continue
-    if found_table:
-        return False
-    with contextlib.suppress(OSError), socket.create_connection(("127.0.0.1", port), timeout=0.2):
-        return True
-    return False
 
 
 # --------------------------------------------------------------------------- #
@@ -385,8 +365,7 @@ class RenodeSim:
             if not data:
                 break
             chunks.append(data)
-        raw = re.sub(rb"\xff[\xfb-\xfe].|\xff[\xf0-\xfa]", b"", b"".join(chunks))
-        return re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", raw.decode("utf-8", "replace")).strip()
+        return strip_telnet_and_ansi(b"".join(chunks))
 
     def stop(self) -> None:
         if self._monitor is not None:
@@ -458,6 +437,7 @@ async def run_scenario(scenario: dict, config: RunConfig, log=print) -> Scenario
     started = time.monotonic()
     variables: dict[str, Any] = {"REPO_ROOT": str(REPO_ROOT), "OUT_DIR": str(scenario_out)}
     sims: list[RenodeSim] = []
+    extra_env = dict(scenario["env"])
     try:
         if scenario["simulator"] == "renode":
             if not config.renode:
@@ -467,24 +447,33 @@ async def run_scenario(scenario: dict, config: RunConfig, log=print) -> Scenario
             elf = config.elf_override or build_firmware(scenario["firmware"], config.build_dir, log=log)
             use_pty = bool(scenario.get("uart_pty"))
             platform_rel = spec["uart_platform"] if use_pty and "uart_platform" in spec else spec["platform"]
-            node_count = int(scenario.get("nodes", 1))
-            for idx in range(1, node_count + 1):
-                log_name = "renode.log" if node_count == 1 else f"renode_node{idx}.log"
-                pty_path = (scenario_out / (f"uart_node{idx}.pty" if node_count > 1 else "uart1.pty")) if use_pty else None
-                node_sim = RenodeSim(config.renode, HERE / platform_rel, elf, scenario_out / log_name, uart_pty=pty_path)
-                node_sim.start()
-                sims.append(node_sim)
-                variables[f"GDB_PORT_{idx}"] = node_sim.gdb_port
-                if pty_path is not None:
-                    variables[f"UART_PTY_{idx}"] = str(pty_path)
-            variables.update(GDB_PORT=sims[0].gdb_port, ELF=str(elf), MCU=spec["mcu"],
-                             FIRMWARE_SRC=str(REPO_ROOT / spec["source"]))
-            if sims[0].uart_pty is not None:
-                variables["UART_PTY"] = str(sims[0].uart_pty)
+            platform_path = HERE / platform_rel
+            variables.update(
+                ELF=str(elf),
+                MCU=spec["mcu"],
+                PLATFORM=str(platform_path),
+                FIRMWARE_SRC=str(REPO_ROOT / spec["source"]),
+            )
+            if scenario.get("managed_by_mcp"):
+                extra_env.setdefault("RENODE", str(config.renode))
+            else:
+                node_count = int(scenario.get("nodes", 1))
+                for idx in range(1, node_count + 1):
+                    log_name = "renode.log" if node_count == 1 else f"renode_node{idx}.log"
+                    pty_path = (scenario_out / (f"uart_node{idx}.pty" if node_count > 1 else "uart1.pty")) if use_pty else None
+                    node_sim = RenodeSim(config.renode, platform_path, elf, scenario_out / log_name, uart_pty=pty_path)
+                    node_sim.start()
+                    sims.append(node_sim)
+                    variables[f"GDB_PORT_{idx}"] = node_sim.gdb_port
+                    if pty_path is not None:
+                        variables[f"UART_PTY_{idx}"] = str(pty_path)
+                variables["GDB_PORT"] = sims[0].gdb_port
+                if sims[0].uart_pty is not None:
+                    variables["UART_PTY"] = str(sims[0].uart_pty)
         state_dir = Path(tempfile.mkdtemp(prefix=f"evals-{scenario['name']}-"))
         params = StdioServerParameters(
             command=config.server_cmd[0], args=config.server_cmd[1:],
-            env=server_env(state_dir, scenario["env"]), cwd=str(REPO_ROOT),
+            env=server_env(state_dir, extra_env), cwd=str(REPO_ROOT),
         )
         with open(scenario_out / "server.stderr.log", "w", encoding="utf-8") as errlog, \
                 open(scenario_out / "responses.jsonl", "w", encoding="utf-8") as transcript:

@@ -79,11 +79,11 @@ MERGED = {
     "session": ("action",
         {"start": "start_debug_session", "stop": "stop_debug_session", "recover": "recover_session",
          "get": "get_session", "list": "list_sessions", "close": "close_session",
-         "clear_journal": "clear_session_journal"},
+         "clear_journal": "clear_session_journal", "simulate": "simulate_renode"},
         "Debug session lifecycle and inspection. Use detect_probe before action=start and self_check right after; prefer flash_and_run for one-call bring-up.",
-        "action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location]) | "
+        "action=start([server_type,server_args,speed_khz,probe,serial,hub_channel,usb_location,platform,firmware]) | "
         "stop([stop_adopted]) | recover([deep,escalate]) | get([view,limit,output_path,name]) | list | "
-        "close(session_id[,stop_adopted]) | clear_journal."),
+        "close(session_id[,stop_adopted]) | clear_journal | simulate(command[,timeout_sec])."),
     "execution": ("action",
         {"continue": "continue_execution", "halt": "halt_execution", "run_and_wait": "run_and_wait",
          "run_for_duration": "run_for_duration", "step": "step",
