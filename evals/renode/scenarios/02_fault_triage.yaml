@@ -40,6 +40,9 @@ steps:
       ok: true
       max_chars: 8000
       text_contains: [DIVBYZERO, UsageFault, process_config]
+      paths:
+        data.root_cause_analysis.likely_cause: divide_by_zero
+        data.root_cause_analysis.confidence: high
 
   - name: diagnose_fault
     tool: call_read

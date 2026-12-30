@@ -101,10 +101,15 @@ def configure_debug_freeze(ctx: ToolContext, arguments: dict) -> list[TextConten
 ))
 def reconstruct_fault_context(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     mcu = arguments.get("mcu") or ctx.debug_profile.get().get("mcu")
-    context = build_fault_context(ctx.gdb_client, mcu=mcu)
+    context = build_fault_context(ctx.gdb_client, mcu=mcu, svd_parser=ctx.svd_parser)
+    rca = context.get("root_cause_analysis") or {}
+    next_actions: list[str] = []
+    for action in [*(rca.get("suggested_tool_actions") or []), "list_source", "read_frame_variables", "read_call_stack"]:
+        if action not in next_actions:
+            next_actions.append(action)
     return [content_success(
         context,
-        suggested_next_actions=["list_source", "read_frame_variables", "read_call_stack"],
+        suggested_next_actions=next_actions,
     )]
 
 

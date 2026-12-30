@@ -98,6 +98,121 @@ class SVDParser:
             "fields": fields,
         }
 
+    def find_peripheral_by_address(self, address: int) -> dict | None:
+        """Reverse-lookup which SVD peripheral (and exact register, if matched) owns ``address``."""
+        if self.svd_root is None:
+            return None
+        target = int(address) & 0xFFFFFFFF
+        best: dict | None = None
+        for periph in self._children_by_path(self.svd_root, ["peripherals", "peripheral"]):
+            name = self._child_text(periph, "name")
+            base_text = self._child_text(periph, "baseAddress")
+            if not name or not base_text:
+                continue
+            try:
+                base = int(base_text, 0)
+            except (TypeError, ValueError):
+                continue
+
+            resolved = self._resolve_derived_peripheral(periph)
+            in_range = False
+            blocks = self._children_by_path(resolved, ["addressBlock"])
+            if blocks:
+                for blk in blocks:
+                    off_text = self._child_text(blk, "offset", "0")
+                    size_text = self._child_text(blk, "size", "0")
+                    try:
+                        blk_start = base + int(off_text, 0)
+                        blk_size = int(size_text, 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if blk_size > 0 and blk_start <= target < blk_start + blk_size:
+                        in_range = True
+                        break
+            elif base <= target < base + 0x400:
+                in_range = True
+
+            if not in_range:
+                continue
+
+            rel_offset = target - base
+            match: dict = {
+                "peripheral": name,
+                "base_address": f"0x{base:08x}",
+                "offset": f"0x{rel_offset:04x}",
+                "source": "svd",
+            }
+            for reg in self._children_by_path(resolved, ["registers", "register"]):
+                reg_name = self._child_text(reg, "name")
+                off_text = self._child_text(reg, "addressOffset")
+                if not reg_name or not off_text:
+                    continue
+                try:
+                    reg_off = int(off_text, 0)
+                except (TypeError, ValueError):
+                    continue
+                reg_resolved = self._resolve_derived_register(resolved, reg)
+                try:
+                    reg_bytes = max(1, int(self._child_text(reg_resolved, "size", "32"), 0) // 8)
+                except (TypeError, ValueError):
+                    reg_bytes = 4
+                if reg_off <= rel_offset < reg_off + reg_bytes:
+                    match["register"] = reg_name
+                    break
+            best = match
+            if "register" in match:
+                return match
+        return best
+
+    def find_rcc_clock_enable(self, peripheral_name: str) -> dict | None:
+        """Locate the RCC ``*ENR*`` clock-enable bitfield for ``peripheral_name`` in the loaded SVD."""
+        if self.svd_root is None or not peripheral_name:
+            return None
+        try:
+            rcc = self._resolve_derived_peripheral(self._find_peripheral("RCC"))
+        except (RuntimeError, ValueError):
+            return None
+        base_text = self._child_text(rcc, "baseAddress")
+        if not base_text:
+            return None
+        try:
+            rcc_base = int(base_text, 0)
+        except (TypeError, ValueError):
+            return None
+
+        target_upper = peripheral_name.strip().upper()
+        # Typical STM32 SVD clock-enable bit names: USART1EN, GPIOAEN, TIM2EN, I2C1EN,
+        # or family aliases like IOPEEN (F1/L1) / IOPBEN / ADCEN.
+        candidates = {f"{target_upper}EN"}
+        if target_upper.startswith("GPIO") and len(target_upper) == 5:
+            candidates.add(f"IOP{target_upper[4]}EN")
+
+        for reg in self._children_by_path(rcc, ["registers", "register"]):
+            reg_name = self._child_text(reg, "name") or ""
+            reg_upper = reg_name.upper()
+            if "ENR" not in reg_upper or "LPENR" in reg_upper or "SMENR" in reg_upper:
+                continue
+            off_text = self._child_text(reg, "addressOffset")
+            if not off_text:
+                continue
+            try:
+                reg_addr = rcc_base + int(off_text, 0)
+            except (TypeError, ValueError):
+                continue
+            reg_resolved = self._resolve_derived_register(rcc, reg)
+            for field in self._parse_fields(reg_resolved):
+                fname = (field.get("name") or "").strip().upper()
+                if fname in candidates:
+                    return {
+                        "register": reg_name,
+                        "address": reg_addr,
+                        "field": field["name"],
+                        "bit_offset": field["bit_offset"],
+                        "bit_width": field["bit_width"],
+                        "source": "svd",
+                    }
+        return None
+
     def _has_read_side_effect(self, register_name: str, register) -> bool:
         if register_name.strip().upper() in self._SIDE_EFFECT_REGISTERS:
             return True
