@@ -9,7 +9,7 @@ from ..gdb_decode import (
     registers_summary,
 )
 from ..mi_guard import find_mi_error
-from ..stack_analysis import stack_report
+from ..stack_analysis import auto_stack_bounds, stack_report
 from ..tool_response import content_error, content_success
 from ._helpers import core_state
 from .context import ToolContext
@@ -251,17 +251,41 @@ def resolve_address(ctx: ToolContext, arguments: dict) -> list[TextContent]:
 ))
 def analyze_stack(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     sp = ctx.gdb_client.read_register_value("$sp")
+    vt = int(str(arguments.get("vector_table_addr", "0x08000000")), 0)
+    needs_auto = (
+        arguments.get("stack_top") is None
+        or (arguments.get("stack_limit") is None and arguments.get("stack_size") is None)
+    )
+    auto = auto_stack_bounds(ctx.gdb_client, vector_table_addr=vt) if needs_auto else {}
+
+    top_source: str | None = None
     if arguments.get("stack_top") is not None:
         stack_top = int(str(arguments["stack_top"]), 0)
+    elif auto.get("stack_top") is not None:
+        stack_top = auto["stack_top"]
+        top_source = auto.get("top_source")
     else:
-        vt = int(str(arguments.get("vector_table_addr", "0x08000000")), 0)
         stack_top = ctx.gdb_client.read_word(vt)  # initial MSP = first vector
+        top_source = f"vector_table:0x{vt:08x}"
+
     stack_limit = None
+    limit_source: str | None = None
     if arguments.get("stack_limit") is not None:
         stack_limit = int(str(arguments["stack_limit"]), 0)
     elif arguments.get("stack_size") is not None:
         stack_limit = stack_top - int(str(arguments["stack_size"]), 0)
-    report = stack_report(sp, stack_top, stack_limit)
+    elif auto.get("stack_limit") is not None:
+        stack_limit = auto["stack_limit"]
+        limit_source = auto.get("limit_source")
+
+    report = stack_report(
+        sp,
+        stack_top,
+        stack_limit,
+        bss_end=auto.get("bss_end"),
+        top_source=top_source,
+        limit_source=limit_source,
+    )
     return [content_success(
         report,
         suggested_next_actions=["read_call_stack", "reconstruct_fault_context", "read_freertos_tasks"],

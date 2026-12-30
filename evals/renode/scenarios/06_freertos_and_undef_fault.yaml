@@ -94,6 +94,9 @@ steps:
       ok: true
       max_chars: 8000
       text_contains: [UNDEFINSTR, UsageFault, trigger_undef_fault]
+      paths:
+        data.root_cause_analysis.likely_cause: undefined_instruction
+        data.root_cause_analysis.confidence: high
 
   - name: analyze stack bounds
     tool: call_read
