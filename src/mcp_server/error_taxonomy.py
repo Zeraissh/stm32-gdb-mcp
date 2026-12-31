@@ -73,6 +73,16 @@ _RULES: list[tuple] = [
                 "read, not as target state. Halt the target and re-read; if it persists, the "
                 "GDB/probe link is unhealthy (recover_session).",
     }),
+    # Raised by GdbClientManager when consecutive timeouts wedge the GDB/MI pipe
+    # and the local -gdb-version resync fence fails to recover it (issue #119).
+    (("gdb/mi pipe desynchronized", "pipe desync"), {
+        "code": "pipe_desync",
+        "retryable": True,
+        "suggested_next_actions": ["recover_session", "check_session_health"],
+        "hint": "The GDB/MI command/response pipe fell out of sync after consecutive timeouts "
+                "and did not answer a local resync fence. Run session(action=recover) to restart "
+                "GDB cleanly and re-attach.",
+    }),
     # Also ahead of the operation-label rules, and for the same reason they exist:
     # the label says which call wrapped the failure, not what failed. A dead
     # GDB/target link during load_symbols was reported as elf_load_failed with

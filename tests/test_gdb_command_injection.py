@@ -112,9 +112,13 @@ def test_the_openocd_chipname_variable_is_not_caught_by_the_shell_guard(client):
     # $_CHIPNAME.tpiu is an OpenOCD TCL variable this server sends inside a monitor
     # command (swo_config.py). A blanket ban on the "$_" namespace would break SWO
     # setup, so the guard names one function rather than a prefix.
+    from mcp_server.gdb_client import strip_mi_token
+
     client.execute_command("monitor $_CHIPNAME.tpiu configure -protocol uart")
 
-    assert client.gdb.writes == ["monitor $_CHIPNAME.tpiu configure -protocol uart"]
+    assert [strip_mi_token(w)[1] for w in client.gdb.writes] == [
+        "monitor $_CHIPNAME.tpiu configure -protocol uart"
+    ]
 
 
 @pytest.mark.parametrize("expr", ['$_streq("a", "a")', '$_gdb_setting("may-write-memory")'])

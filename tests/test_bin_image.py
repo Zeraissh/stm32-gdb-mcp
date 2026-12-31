@@ -76,7 +76,10 @@ class _RecordingGdb:
         self._batches = list(batches or [])
 
     def write(self, command, timeout_sec=1.0):
-        self.commands.append(command)
+        from mcp_server.gdb_client import strip_mi_token
+
+        _, body = strip_mi_token(command)
+        self.commands.append(body)
         if self._batches:
             return self._batches.pop(0)
         return [{"type": "result", "message": "done", "payload": None}]

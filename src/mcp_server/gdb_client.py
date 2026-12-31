@@ -1,4 +1,5 @@
 import contextlib
+import re
 import threading
 import time
 from collections import OrderedDict
@@ -19,7 +20,13 @@ from .gdb_decode import (
     decode_variables,
     implausible_register_set,
 )
-from .mi_guard import GdbCommandError, ensure_ok, find_mi_error, has_terminal_result
+from .mi_guard import (
+    GdbCommandError,
+    GdbPipeDesyncError,
+    ensure_ok,
+    find_mi_error,
+    record_token,
+)
 from .stop_event import ALREADY_HALTED_RECORD, ALREADY_RUNNING_RECORD, parse_stop_event
 from .timeouts import TimeoutConfig
 
@@ -126,6 +133,40 @@ def build_break_insert_command(location, condition=None, temporary=False, ignore
 
 
 _SYMBOL_CACHE_MAX = 4096
+_DESYNC_TIMEOUT_THRESHOLD = 2
+_MI_TOKEN_RE = re.compile(r"^(\d+)(.*)$", re.DOTALL)
+
+
+def tag_mi_command(token: int, cmd: str) -> str:
+    """Prefix a GDB/MI or CLI command with its monotonic numeric transaction token.
+
+    Per the GDB/MI input grammar, a numeric token precedes the command with no
+    intervening whitespace (e.g. ``42-data-evaluate-expression ...`` or
+    ``42info registers``). GDB echoes that exact integer on the corresponding
+    terminal result record (``42^done`` / ``42^error`` / ``42^running``).
+    """
+    stripped = cmd.lstrip(" \t")
+    if not stripped:
+        return cmd
+    return f"{int(token)}{stripped}"
+
+
+def strip_mi_token(raw_cmd: str) -> tuple[int | None, str]:
+    """Split a leading numeric GDB/MI token from ``raw_cmd``, if present."""
+    match = _MI_TOKEN_RE.match(raw_cmd)
+    if not match:
+        return None, raw_cmd
+    return int(match.group(1)), match.group(2)
+
+
+def _is_timeout_exception(exc: Exception) -> bool:
+    """True when ``exc`` represents a GDB/MI read timeout (including pygdbmi GdbTimeoutError)."""
+    if isinstance(exc, TimeoutError):
+        return True
+    if "timeout" in type(exc).__name__.lower():
+        return True
+    msg = str(exc).lower()
+    return "did not get response from gdb" in msg or "timed out" in msg
 
 
 class GdbClientManager:
@@ -147,6 +188,29 @@ class GdbClientManager:
         # >0 while a write window is open. A counter, not a flag: windows nest.
         self._write_window_depth = 0
         self._write_window_registers = 0
+        # Monotonic GDB/MI transaction token tracking and desync watchdog state.
+        self._desync_threshold: int = _DESYNC_TIMEOUT_THRESHOLD
+        self._in_resync: bool = False
+        self._reset_pipe_state()
+
+    def _reset_pipe_state(self) -> None:
+        self._cmd_seq: int = 0
+        self._rx_token: int = 0
+        self._orphans_drained: int = 0
+        self._consecutive_timeouts: int = 0
+        self._desync_detected: bool = False
+        self._resync_count: int = 0
+
+    def pipe_health(self) -> dict:
+        """Snapshot of GDB/MI transaction token tracking and pipe health."""
+        return {
+            "tx_token": self._cmd_seq,
+            "rx_token": self._rx_token,
+            "orphans_drained": self._orphans_drained,
+            "consecutive_timeouts": self._consecutive_timeouts,
+            "desync_detected": self._desync_detected,
+            "resync_count": self._resync_count,
+        }
 
     def start_gdb(self, gdb_path=None):
         if gdb_path is None:
@@ -158,6 +222,7 @@ class GdbClientManager:
         self._running = None
         self._write_window_depth = 0
         self._write_window_registers = 0
+        self._reset_pipe_state()
         # Use mi3 for latest GDB machine interface features
         self.gdb = GdbController(command=[gdb_path, "--interpreter=mi3"])
         self._enable_async()
@@ -334,6 +399,7 @@ class GdbClientManager:
             self.gdb = None
         self._symbol_cache.clear()
         self._running = None
+        self._reset_pipe_state()
 
     def is_alive(self) -> bool:
         return self.gdb is not None
@@ -368,7 +434,7 @@ class GdbClientManager:
                 self._running = False
         return records
 
-    def execute_command(self, cmd: str, timeout_sec: float | None = None):
+    def _validate_command(self, cmd: str) -> None:
         if not self.gdb:
             raise RuntimeError("GDB is not running.")
         # pygdbmi writes the string verbatim plus one trailing newline, so an
@@ -407,9 +473,141 @@ class GdbClientManager:
                 "GDB command may not use $_shell: it runs a host command, and no GDB "
                 f"'may-write-*' setting restricts it. Command: {cmd!r}"
             )
+
+    def _next_token(self) -> int:
+        self._cmd_seq += 1
+        return self._cmd_seq
+
+    def _partition_batch(
+        self,
+        batch,
+        expected_token: int,
+        segment: list,
+    ) -> tuple[list, bool, bool]:
+        """Process one incoming MI batch for ``expected_token``.
+
+        Always feeds every record through ``_note_state`` first so async
+        ``*running`` / ``*stopped`` transitions are never lost even while
+        discarding stale orphan responses from earlier timed-out commands.
+
+        Returns ``(segment, matched, saw_orphan)``:
+        - A ``result`` record with ``token < expected_token`` is a stale orphan:
+          increment ``_orphans_drained``, discard its preceding stream records in
+          ``segment`` and the orphan result itself, and keep reading.
+        - A ``result`` record with ``token == expected_token`` (or untokenized
+          ``token is None`` for backward compatibility with minimal test doubles)
+          marks the transaction matched.
+        - A ``result`` record with ``token > expected_token`` indicates a
+          protocol anomaly; flag ``_desync_detected`` and return rather than hang.
+        """
+        records = list(self._note_state(batch) or [])
+        matched = False
+        saw_orphan = False
+        for record in records:
+            if not isinstance(record, dict):
+                segment.append(record)
+                continue
+            if record.get("type") == "result":
+                tok = record_token(record)
+                if tok is not None and tok < expected_token:
+                    self._orphans_drained += 1
+                    if tok > self._rx_token:
+                        self._rx_token = tok
+                    saw_orphan = True
+                    segment.clear()
+                    continue
+                if tok is not None and tok > expected_token:
+                    self._desync_detected = True
+                    self._rx_token = tok
+                    segment.append(record)
+                    matched = True
+                    continue
+                segment.append(record)
+                self._rx_token = expected_token
+                self._consecutive_timeouts = 0
+                self._desync_detected = False
+                matched = True
+                continue
+            segment.append(record)
+        return segment, matched, saw_orphan
+
+    def _handle_timeout(self, token: int, timeout_sec: float, *, allow_resync: bool) -> None:
+        """Track consecutive timeouts and trigger the desync watchdog at threshold."""
+        self._consecutive_timeouts += 1
+        if (
+            allow_resync
+            and not self._in_resync
+            and self._consecutive_timeouts >= self._desync_threshold
+        ):
+            sync = self.resync_pipe(interrupt=(self._running is True))
+            if not sync.get("synced"):
+                raise GdbPipeDesyncError(
+                    f"GDB/MI pipe desynchronized after {self._consecutive_timeouts} consecutive "
+                    f"timeouts (last token={token}, timeout={timeout_sec}s; resync fence failed: "
+                    f"{sync.get('reason') or 'no response'})."
+                )
+
+    def _write_raw(self, tagged_cmd: str, timeout_sec: float, *, raise_on_write_timeout: bool = True):
+        if raise_on_write_timeout:
+            return self.gdb.write(tagged_cmd, timeout_sec=timeout_sec)
+        try:
+            return self.gdb.write(tagged_cmd, timeout_sec=timeout_sec, raise_error_on_timeout=False)
+        except TypeError:
+            return self.gdb.write(tagged_cmd, timeout_sec=timeout_sec)
+
+    def _send_and_collect(
+        self,
+        cmd: str,
+        timeout_sec: float,
+        *,
+        wait_for_result: bool = False,
+        poll_sec: float = 0.5,
+        allow_resync: bool = True,
+        raise_on_write_timeout: bool = True,
+    ) -> tuple[list, int, bool]:
+        """Tag ``cmd`` with a monotonic MI token, send it, and drain any orphan replies."""
+        self._validate_command(cmd)
+        with self._gdb_lock:
+            token = self._next_token()
+            tagged = tag_mi_command(token, cmd)
+            deadline = time.monotonic() + timeout_sec
+            try:
+                raw_initial = self._write_raw(
+                    tagged, timeout_sec, raise_on_write_timeout=raise_on_write_timeout,
+                )
+            except Exception as exc:
+                if _is_timeout_exception(exc):
+                    self._handle_timeout(token, timeout_sec, allow_resync=allow_resync)
+                raise
+
+            segment, matched, saw_orphan = self._partition_batch(raw_initial, token, [])
+            while not matched and (wait_for_result or saw_orphan) and time.monotonic() < deadline:
+                remaining = max(0.01, min(poll_sec, deadline - time.monotonic()))
+                extra = self._read_async(remaining)
+                if extra:
+                    segment, matched, batch_orphan = self._partition_batch(extra, token, segment)
+                    saw_orphan = saw_orphan or batch_orphan
+
+            if not matched:
+                if saw_orphan:
+                    self._handle_timeout(token, timeout_sec, allow_resync=allow_resync)
+                    if not wait_for_result:
+                        raise TimeoutError(
+                            f"Did not get response from gdb for token {token} after "
+                            f"{timeout_sec} seconds (drained stale orphan responses)"
+                        )
+                elif wait_for_result:
+                    self._handle_timeout(token, timeout_sec, allow_resync=allow_resync)
+
+            return segment, token, matched
+
+    def execute_command(self, cmd: str, timeout_sec: float | None = None):
         if timeout_sec is None:
             timeout_sec = self.timeouts.get("default")
-        return self._note_state(self.gdb.write(cmd, timeout_sec=timeout_sec))
+        records, _token, _matched = self._send_and_collect(
+            cmd, timeout_sec, wait_for_result=False, poll_sec=0.1,
+        )
+        return records
 
     def execute_cli_command(self, cmd: str, timeout_sec: float | None = None):
         return self.execute_command(cmd, timeout_sec=timeout_sec)
@@ -461,12 +659,9 @@ class GdbClientManager:
         # The first read gets the full budget: pygdbmi treats timeout_sec as a
         # ceiling, not a dwell, so a command that finishes in one batch behaves
         # exactly as it did before this helper existed.
-        deadline = time.monotonic() + timeout_sec
-        records = list(self.execute_command(cmd, timeout_sec=timeout_sec) or [])
-        while not has_terminal_result(records) and time.monotonic() < deadline:
-            extra = self._read_async(poll_sec)
-            if extra:
-                records.extend(self._note_state(extra))
+        records, _token, _matched = self._send_and_collect(
+            cmd, timeout_sec, wait_for_result=True, poll_sec=poll_sec,
+        )
         return records
 
     def load_symbols(self, filepath: str):
@@ -570,6 +765,15 @@ class GdbClientManager:
         """Consume any pending async/stale GDB responses left in the buffer."""
         self._drain_collect(rounds)
 
+    def _observe_drained_results(self, records) -> None:
+        """Account for any late orphan result records consumed during a passive drain."""
+        for record in records or []:
+            if isinstance(record, dict) and record.get("type") == "result":
+                self._orphans_drained += 1
+                tok = record_token(record)
+                if tok is not None and tok > self._rx_token:
+                    self._rx_token = tok
+
     def _drain_collect(self, rounds: int = 5, per_read_sec: float = 0.1) -> list:
         """Like _drain, but returns the drained records for inspection."""
         records: list = []
@@ -580,14 +784,107 @@ class GdbClientManager:
             if not extra:
                 break
             records.extend(extra)
-        return self._note_state(records)
+        self._note_state(records)
+        self._observe_drained_results(records)
+        return records
 
     def _read_async(self, timeout_sec: float):
         """One non-raising async read (older pygdbmi lacks the keyword)."""
+        getter = getattr(self.gdb, "get_gdb_response", None)
+        if getter is None:
+            return []
         try:
-            return self.gdb.get_gdb_response(timeout_sec=timeout_sec, raise_error_on_timeout=False)
+            return getter(timeout_sec=timeout_sec, raise_error_on_timeout=False)
         except TypeError:
-            return self.gdb.get_gdb_response(timeout_sec=timeout_sec)
+            return getter(timeout_sec=timeout_sec)
+
+    def resync_pipe(
+        self,
+        *,
+        interrupt: bool = False,
+        drain_rounds: int = 10,
+        drain_timeout_sec: float = 0.05,
+        probe_timeout_sec: float | None = None,
+    ) -> dict:
+        """Flush stale GDB/MI traffic and verify pipe sync with a local fence command.
+
+        1. Drain buffered stdout records (consuming late orphan results while still
+           updating ``_running`` from any async ``*running`` / ``*stopped`` records).
+        2. When ``interrupt=True`` and the target is known to be running, issue
+           ``-exec-interrupt`` and drain the stop. Never sent to a halted target:
+           that queues a spurious SIGINT on the next resume (issue #22).
+        3. Issue a local ``-gdb-version`` fence carrying a fresh token. Because GDB
+           processes MI commands in strict FIFO order, receiving that token's
+           ``^done`` proves every earlier orphan has been flushed and the pipe is
+           back in sync.
+        """
+        if not self.gdb:
+            return {"synced": False, "reason": "gdb_not_running", **self.pipe_health()}
+
+        probe_timeout = (
+            probe_timeout_sec
+            if probe_timeout_sec is not None
+            else min(self.timeouts.get("default"), 1.0)
+        )
+        with self._gdb_lock:
+            self._in_resync = True
+            before_orphans = self._orphans_drained
+            try:
+                try:
+                    self._drain_collect(rounds=drain_rounds, per_read_sec=drain_timeout_sec)
+                except Exception:  # noqa: BLE001 - best-effort pre-fence drain
+                    pass
+
+                if interrupt and self._running is True:
+                    try:
+                        self._send_and_collect(
+                            "-exec-interrupt",
+                            min(self.timeouts.get("halt"), 1.0),
+                            wait_for_result=False,
+                            poll_sec=0.05,
+                            allow_resync=False,
+                            raise_on_write_timeout=False,
+                        )
+                        self._drain_collect(rounds=5, per_read_sec=drain_timeout_sec)
+                    except Exception:  # noqa: BLE001 - best-effort interrupt before fence
+                        pass
+
+                try:
+                    _records, _token, matched = self._send_and_collect(
+                        "-gdb-version",
+                        probe_timeout,
+                        wait_for_result=True,
+                        poll_sec=min(0.1, probe_timeout),
+                        allow_resync=False,
+                    )
+                except Exception as exc:  # noqa: BLE001 - fence failure means pipe is wedged
+                    self._desync_detected = True
+                    return {
+                        "synced": False,
+                        "reason": str(exc),
+                        "drained_during_resync": self._orphans_drained - before_orphans,
+                        **self.pipe_health(),
+                    }
+
+                if matched:
+                    self._resync_count += 1
+                    self._consecutive_timeouts = 0
+                    self._desync_detected = False
+                    return {
+                        "synced": True,
+                        "drained_during_resync": self._orphans_drained - before_orphans,
+                        **self.pipe_health(),
+                    }
+
+                self._desync_detected = True
+                return {
+                    "synced": False,
+                    "reason": "no_fence_response",
+                    "drained_during_resync": self._orphans_drained - before_orphans,
+                    **self.pipe_health(),
+                }
+            finally:
+                self._in_resync = False
 
     def set_breakpoint(self, location: str, condition=None, temporary=False, ignore_count=None):
         # A breakpoint GDB refused but we reported as set is the worst kind of
@@ -1130,12 +1427,14 @@ class GdbClientManager:
         # Stale async records (e.g. the stop of a previous halt) must not
         # masquerade as the NEW stop this resume is waiting for.
         self._drain()
-        try:
-            initial = self.gdb.write("-exec-continue", timeout_sec=0.2, raise_error_on_timeout=False)
-        except TypeError:
-            initial = self.gdb.write("-exec-continue", timeout_sec=0.2)
-        self._note_state(initial)
-        ensure_ok(initial, "run_and_wait: continue")
+        initial, token, _matched = self._send_and_collect(
+            "-exec-continue",
+            0.2,
+            wait_for_result=False,
+            poll_sec=0.05,
+            raise_on_write_timeout=False,
+        )
+        ensure_ok(initial, "run_and_wait: continue", expected_token=token)
         event, records = self._wait_for_stop(initial, timeout_sec)
         event["raw_response"] = records
         return event

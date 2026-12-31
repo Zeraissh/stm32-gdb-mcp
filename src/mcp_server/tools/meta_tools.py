@@ -202,7 +202,13 @@ def get_session(ctx: ToolContext, arguments: dict) -> list[TextContent]:
     if view == "timeline":
         return [content_success({"run_id": ctx.session_journal.run_id, "timeline": ctx.session_journal.timeline()})]
     if view == "metrics":
-        return [content_success({"run_id": ctx.session_journal.run_id, **compute_metrics(ctx.session_journal.get())})]
+        metrics_data = {"run_id": ctx.session_journal.run_id, **compute_metrics(ctx.session_journal.get())}
+        pipe_fn = getattr(ctx.gdb_client, "pipe_health", None)
+        if callable(pipe_fn):
+            pipe_state = pipe_fn()
+            if isinstance(pipe_state, dict):
+                metrics_data["gdb_pipe"] = pipe_state
+        return [content_success(metrics_data)]
     if view == "journal":
         entries = ctx.session_journal.get(limit=arguments.get("limit"))
         return [content_success({"run_id": ctx.session_journal.run_id, "count": len(entries), "entries": entries})]

@@ -59,3 +59,35 @@ def test_ensure_ok_requires_terminal_completion_for_transfers():
 def test_has_terminal_result_only_counts_result_records():
     assert has_terminal_result([DONE]) is True
     assert has_terminal_result([{"type": "console", "payload": "..."}]) is False
+
+
+def test_record_token_parses_int_and_numeric_strings():
+    from mcp_server.mi_guard import record_token
+
+    assert record_token({"type": "result", "token": 42}) == 42
+    assert record_token({"type": "result", "token": "7"}) == 7
+    assert record_token({"type": "result", "token": None}) is None
+    assert record_token({"type": "result", "token": True}) is None
+    assert record_token({"type": "result"}) is None
+    assert record_token("not-a-dict") is None
+
+
+def test_expected_token_ignores_stale_orphan_errors_and_results():
+    orphan_err = {"type": "result", "message": "error", "payload": {"msg": "stale failure"}, "token": 1}
+    orphan_done = {"type": "result", "message": "done", "payload": None, "token": 1}
+    current_done = {"type": "result", "message": "done", "payload": {"value": "99"}, "token": 2}
+    current_err = {"type": "result", "message": "error", "payload": {"msg": "real failure"}, "token": 2}
+
+    assert find_mi_error([orphan_err, current_done], expected_token=2) is None
+    assert find_mi_error([orphan_err, current_err], expected_token=2) == "real failure"
+    assert has_terminal_result([orphan_done], expected_token=2) is False
+    assert has_terminal_result([orphan_done, current_done], expected_token=2) is True
+    # Untokenized result stays backward-compatible with minimal test fakes.
+    assert has_terminal_result([DONE], expected_token=2) is True
+
+    with pytest.raises(GdbCommandError, match="did not report completion"):
+        ensure_ok([orphan_done], "read", require_result=True, expected_token=2)
+    assert ensure_ok([orphan_err, current_done], "read", require_result=True, expected_token=2) == [
+        orphan_err,
+        current_done,
+    ]

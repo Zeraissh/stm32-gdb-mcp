@@ -791,12 +791,19 @@ def check_session_health(ctx: ToolContext, arguments: dict) -> list[TextContent]
     }
     if identity:
         health["identity"] = identity
+    pipe_fn = getattr(ctx.gdb_client, "pipe_health", None)
+    pipe_state = pipe_fn() if callable(pipe_fn) else None
+    if isinstance(pipe_state, dict):
+        health["gdb_pipe"] = pipe_state
     hub_state = _hub_health(ctx)
     if hub_state:
         health["hub"] = hub_state
 
-    if responsive:
+    desynced = bool(isinstance(pipe_state, dict) and pipe_state.get("desync_detected"))
+    if responsive and not desynced:
         next_actions = []
+    elif desynced:
+        next_actions = ["recover_session", "self_check", "get_gdb_server_logs"]
     elif state == "running":
         # A running core is not a broken link. Sending an agent to recover_session
         # here would tear down a perfectly good session.
