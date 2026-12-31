@@ -59,7 +59,8 @@ def test_symbolize_pc_caches_lookups_and_load_symbols_invalidates():
             self.symbol_lookups = 0
 
         def write(self, command, timeout_sec=1.0):
-            if command.startswith("info symbol"):
+            _, body = gdb_client_module.strip_mi_token(command)
+            if body.startswith("info symbol"):
                 self.symbol_lookups += 1
                 return [{"type": "console", "payload": "vTaskDelay + 4 in section .text\n"}]
             return [{"type": "result", "message": "done", "payload": None}]
@@ -297,11 +298,12 @@ class ScriptedGdb:
         }
 
     def write(self, command, timeout_sec=1.0, raise_error_on_timeout=True):
-        self.commands.append((command, timeout_sec))
+        _, body = gdb_client_module.strip_mi_token(command)
+        self.commands.append((body, timeout_sec))
         for prefix, records in self._script.items():
-            if command.startswith(prefix):
+            if body.startswith(prefix):
                 return list(records)
-        parts = command.split()
+        parts = body.split()
         if len(parts) == 3 and parts[0] == "-gdb-set" and parts[1] in self.permissions:
             self.permissions[parts[1]] = parts[2]
             return [{"type": "result", "message": "done", "payload": None}]
@@ -728,11 +730,12 @@ class SplitBatchGdb:
                             "may-call-functions": "on"}
 
     def write(self, command, timeout_sec=1.0):
-        self.commands.append((command, timeout_sec))
+        _, body = gdb_client_module.strip_mi_token(command)
+        self.commands.append((body, timeout_sec))
         # load_firmware now brackets the download in a write window, which asks GDB
         # to set and read back the may-write-* permissions. Answer those normally;
         # only the download itself withholds its terminal result.
-        parts = command.split()
+        parts = body.split()
         if len(parts) == 3 and parts[0] == "-gdb-set" and parts[1] in self.permissions:
             self.permissions[parts[1]] = parts[2]
             return [{"type": "result", "message": "done", "payload": None}]
@@ -1102,8 +1105,9 @@ def test_list_source_returns_the_window_around_the_location_not_only_after_it():
             self.commands = []
 
         def write(self, command, timeout_sec=1.0):
-            self.commands.append((command, timeout_sec))
-            if command.startswith("list main"):
+            _, body = gdb_client_module.strip_mi_token(command)
+            self.commands.append((body, timeout_sec))
+            if body.startswith("list main"):
                 return [{"type": "console", "payload": "40\tint main(void) {\n"}]
             return [{"type": "console", "payload": "50\t  next_window();\n"}]
 

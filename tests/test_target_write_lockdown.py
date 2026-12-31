@@ -42,7 +42,8 @@ def test_a_gdb_that_cannot_honour_the_lockdown_refuses_to_start(monkeypatch):
     class Lying(FakeGdb):
         def write(self, command, timeout_sec=1.0):
             super().write(command, timeout_sec)
-            if command.startswith("-gdb-show may-"):
+            _, body = gdb_client_module.strip_mi_token(command)
+            if body.startswith("-gdb-show may-"):
                 return [{"type": "result", "message": "done", "payload": {"value": "on"}}]
             return [{"type": "result", "message": "done", "payload": None}]
 
@@ -57,7 +58,8 @@ def test_a_gdb_that_rejects_the_setting_outright_refuses_to_start(monkeypatch):
     class Refusing(FakeGdb):
         def write(self, command, timeout_sec=1.0):
             super().write(command, timeout_sec)
-            if command.startswith("-gdb-set may-"):
+            _, body = gdb_client_module.strip_mi_token(command)
+            if body.startswith("-gdb-set may-"):
                 raise RuntimeError("Undefined command")
             return [{"type": "result", "message": "done", "payload": None}]
 
@@ -83,7 +85,8 @@ def test_a_genuine_write_lifts_the_guard_and_puts_it_back(monkeypatch):
 def test_the_guard_goes_back_even_when_the_write_raises(monkeypatch):
     class Exploding(FakeGdb):
         def write(self, command, timeout_sec=1.0):
-            if command.startswith("-data-write-memory-bytes"):
+            _, body = gdb_client_module.strip_mi_token(command)
+            if body.startswith("-data-write-memory-bytes"):
                 super().write(command, timeout_sec)
                 raise RuntimeError("target refused")
             return super().write(command, timeout_sec)
@@ -107,11 +110,12 @@ def test_a_failed_restore_never_masks_the_bodys_own_exception(monkeypatch):
             self._body_failed = False
 
         def write(self, command, timeout_sec=1.0):
-            if command.startswith("-data-write-memory-bytes"):
+            _, body = gdb_client_module.strip_mi_token(command)
+            if body.startswith("-data-write-memory-bytes"):
                 super().write(command, timeout_sec)
                 self._body_failed = True
                 raise RuntimeError("the real failure")
-            if self._body_failed and command == "-gdb-set may-write-memory off":
+            if self._body_failed and body == "-gdb-set may-write-memory off":
                 super().write(command, timeout_sec)
                 raise RuntimeError("pipe died")
             return super().write(command, timeout_sec)

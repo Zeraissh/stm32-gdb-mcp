@@ -40,12 +40,15 @@ class SectionGdb:
         self._ro_error = ro_error
 
     def write(self, command, timeout_sec=1.0, raise_error_on_timeout=True):
-        self.commands.append(command)
-        if command.startswith("compare-sections -r"):
+        from mcp_server.gdb_client import strip_mi_token
+
+        _, body = strip_mi_token(command)
+        self.commands.append(body)
+        if body.startswith("compare-sections -r"):
             if self._ro_error:
                 raise RuntimeError(self._ro_error)
             return list(self._ro)
-        if command.startswith("compare-sections"):
+        if body.startswith("compare-sections"):
             return list(self._all)
         return [DONE]
 

@@ -47,6 +47,7 @@ class FakeGdb:
 
     def __init__(self, response=None):
         self.commands = []
+        self.raw_commands = []
         # Shaped like a real pygdbmi terminal result record (type matters:
         # mi_guard.has_terminal_result keys off it).
         self._response = response if response is not None else [
@@ -64,8 +65,14 @@ class FakeGdb:
         }
 
     def write(self, command, timeout_sec=1.0):
-        self.commands.append((command, timeout_sec))
-        parts = command.split()
+        # Strip optional GDB/MI monotonic transaction token prefix (e.g. "42-gdb-set ...").
+        idx = 0
+        while idx < len(command) and command[idx].isdigit():
+            idx += 1
+        body = command[idx:] if idx else command
+        self.raw_commands.append((command, timeout_sec))
+        self.commands.append((body, timeout_sec))
+        parts = body.split()
         if len(parts) == 3 and parts[0] == "-gdb-set" and parts[1] in self.permissions:
             self.permissions[parts[1]] = parts[2]
             return [{"type": "result", "message": "done", "payload": None}]

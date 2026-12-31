@@ -215,3 +215,15 @@ def test_refinement_only_applies_to_target_unreachable():
     original = classify_error("Did not get response from gdb after 1.0 seconds")
 
     assert refine_target_unreachable(original, _ATTACH_LOG) == original
+
+
+def test_pipe_desync_is_classified_as_retryable_with_recover_suggestion():
+    c = classify_error(
+        "GDB/MI pipe desynchronized after 2 consecutive timeouts "
+        "(last token=14, timeout=1.0s; resync fence failed: no_fence_response)."
+    )
+
+    assert c["code"] == "pipe_desync"
+    assert c["retryable"] is True
+    assert "recover_session" in c["suggested_next_actions"]
+    assert "check_session_health" in c["suggested_next_actions"]
